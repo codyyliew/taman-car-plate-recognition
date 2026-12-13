@@ -24,6 +24,8 @@ Plate recognition, on the host so it can reach the camera:
     cd backend/plate-recognition
     API_URL=http://localhost:8000 DEVICE_KEY=<key> uv run python -m backend.main
 
+`GATES` (JSON list of gates: id, name, type `resident|visitor|exit`, camera, actuator) must be set too; `.env.example` has a three-gate example.
+
 ## Checks
 
 Per service, as CI and `.claude/skills/agent-work/SKILL.md` run them:
