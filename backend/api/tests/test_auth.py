@@ -15,6 +15,7 @@ from backend.schema import User, UserSession
 
 PUBLIC_ROUTES = {("GET", "/healthz"), ("POST", "/auth/login"), ("POST", "/auth/accept-invite")}
 GUARD_ROUTES = {("GET", "/auth/me"), ("POST", "/auth/logout")}
+DEVICE_ROUTES = {("GET", "/device/allowlist")}
 
 
 def every_route(client: TestClient) -> list[tuple[str, str]]:
@@ -43,11 +44,20 @@ def test_every_non_public_route_rejects_unauthenticated_requests(client: TestCli
 def test_guard_cannot_call_any_management_route(client: TestClient, migrated_database: Engine):
     guard = signed_in_as(client, migrated_database, "guard")
     management = [
-        route for route in every_route(client) if route not in PUBLIC_ROUTES | GUARD_ROUTES
+        route
+        for route in every_route(client)
+        if route not in PUBLIC_ROUTES | GUARD_ROUTES | DEVICE_ROUTES
     ]
     assert ("POST", "/users") in management
     for method, path in management:
         assert guard.request(method, path, json={}).status_code == 403, (method, path)
+
+
+def test_user_sessions_cannot_call_device_routes(client: TestClient, migrated_database: Engine):
+    committee = signed_in_as(client, migrated_database, "committee")
+    assert set(every_route(client)) >= DEVICE_ROUTES
+    for method, path in DEVICE_ROUTES:
+        assert committee.request(method, path).status_code == 401, (method, path)
 
 
 def test_guard_cannot_invite_a_user(client: TestClient, migrated_database: Engine):
