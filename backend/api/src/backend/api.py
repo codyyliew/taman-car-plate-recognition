@@ -1,0 +1,39 @@
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from backend.config import get_settings
+from backend.db import make_engine
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.engine = make_engine()
+    yield
+    app.state.engine.dispose()
+
+
+router = APIRouter()
+
+
+@router.get("/healthz")
+def healthz(request: Request) -> dict[str, str]:
+    with Session(request.app.state.engine) as session:
+        session.execute(text("SELECT 1"))
+    return {"status": "ok"}
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[get_settings().admin_web_origin],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["content-type"],
+    )
+    app.include_router(router)
+    return app
