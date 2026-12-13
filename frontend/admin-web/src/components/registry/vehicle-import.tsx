@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { apiClient } from "@/lib/api";
-import { csvFileProblem, describeImportError, summariseImport, type ImportSummary } from "@/lib/csv-import";
+import { csvFileProblem, decodeCsvBytes, describeImportError, summariseImport, type ImportSummary } from "@/lib/csv-import";
 import { importVehicles } from "@/lib/registry";
 import { FormActions } from "./household-form";
 
@@ -19,7 +19,7 @@ async function uploadCsvFile(file: File, afterChange: () => Promise<void>): Prom
     return { kind: "failed", message: problem };
   }
   try {
-    const report = await importVehicles(apiClient, await file.text());
+    const report = await importVehicles(apiClient, decodeCsvBytes(await file.arrayBuffer()));
     await afterChange();
     return { kind: "done", summary: summariseImport(report) };
   } catch (error) {

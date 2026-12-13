@@ -35,7 +35,20 @@ export function summariseImport(report: ImportReport): ImportSummary {
   return { headline: `${parts.join(", ")}.`, skippedRows };
 }
 
+export class CsvEncodingError extends Error {}
+
+export function decodeCsvBytes(bytes: BufferSource): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new CsvEncodingError("save it as CSV UTF-8 and try again");
+  }
+}
+
 export function describeImportError(error: unknown): string {
+  if (error instanceof CsvEncodingError) {
+    return `The file was not imported: ${error.message}.`;
+  }
   if (error instanceof ApiError && error.status === 422) {
     return `The file was not imported: ${error.message}.`;
   }

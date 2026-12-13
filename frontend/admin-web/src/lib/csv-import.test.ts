@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api-client";
-import { csvFileProblem, describeImportError, MAX_IMPORT_BYTES, summariseImport } from "./csv-import";
+import { csvFileProblem, decodeCsvBytes, describeImportError, MAX_IMPORT_BYTES, summariseImport } from "./csv-import";
 
 describe("csvFileProblem", () => {
   it("accepts a non-empty csv file within the limit", () => {
@@ -41,5 +41,23 @@ describe("describeImportError", () => {
   it("explains a file the api refused as a whole", () => {
     const error = new ApiError(422, "CSV header is missing: plate");
     expect(describeImportError(error)).toBe("The file was not imported: CSV header is missing: plate.");
+  });
+});
+
+describe("decodeCsvBytes", () => {
+  it("returns the text of a UTF-8 file", () => {
+    const bytes = new TextEncoder().encode("unit,plate\nKafé 1,WXY123\n");
+    expect(decodeCsvBytes(bytes)).toBe("unit,plate\nKafé 1,WXY123\n");
+  });
+
+  it("refuses a file that is not UTF-8 instead of importing replaced characters", () => {
+    const windows1252Bytes = Uint8Array.from([0x43, 0x61, 0x66, 0xe9]);
+    let refusal: unknown;
+    try {
+      decodeCsvBytes(windows1252Bytes);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(describeImportError(refusal)).toBe("The file was not imported: save it as CSV UTF-8 and try again.");
   });
 });
