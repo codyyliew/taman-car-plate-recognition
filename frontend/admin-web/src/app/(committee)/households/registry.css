@@ -1,0 +1,247 @@
+.registry {
+  display: grid;
+  gap: 1.25rem;
+  animation: enter var(--duration-enter) var(--ease-enter) both;
+}
+
+.registry h1,
+.registry h2,
+.registry h3 {
+  margin: 0;
+}
+
+.registry-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.registry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.registry-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  animation: enter var(--duration-enter) var(--ease-enter) both;
+}
+
+.registry-panel.is-closing {
+  pointer-events: none;
+  animation: exit var(--duration-exit) var(--ease-exit) forwards;
+}
+
+.registry-panel h2 {
+  font-size: 1.125rem;
+}
+
+.registry-form {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  animation: enter var(--duration-enter) var(--ease-enter) both;
+}
+
+.registry-field,
+.registry-search {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.registry-field input,
+.registry-search input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.registry-field input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.registry-hint,
+.registry-count,
+.registry-message {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.registry-message {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: 2rem 0;
+  animation: enter var(--duration-enter) var(--ease-enter) both;
+}
+
+.registry-results {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  animation: fade-in var(--duration-enter) var(--ease-enter) both;
+}
+
+.household-list {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.household-row {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+}
+
+.household-list.is-entering .household-row {
+  animation: enter var(--duration-enter) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * 15ms);
+}
+
+.household-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.household-identity {
+  min-width: 0;
+}
+
+.household-identity h3,
+.household-identity p,
+.plate-text {
+  overflow-wrap: anywhere;
+}
+
+.household-identity p {
+  margin: 0.25rem 0 0;
+  color: var(--color-muted);
+}
+
+.plate-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plate-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.plate-item.is-editing {
+  display: block;
+}
+
+.plate-text {
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.plate-status {
+  color: var(--color-accent);
+  font-size: 0.875rem;
+}
+
+.plate-item.is-inactive .plate-text {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.plate-item.is-inactive .plate-status {
+  color: var(--color-muted);
+}
+
+.plate-error {
+  flex-basis: 100%;
+}
+
+.button-small {
+  padding: 0.25rem 0.625rem;
+  font-size: 0.875rem;
+}
+
+.button-danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.import-report {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.import-skipped {
+  display: block;
+  overflow-x: auto;
+  max-height: 20rem;
+  border-collapse: collapse;
+  animation: fade-in var(--duration-enter) var(--ease-enter) both;
+}
+
+.import-skipped caption {
+  padding-bottom: 0.5rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.import-skipped th,
+.import-skipped td {
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.skeleton-row {
+  height: 6.5rem;
+  background: color-mix(in srgb, var(--color-border) 35%, transparent);
+}
+
+.visually-hidden {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .household-list.is-entering .household-row {
+    animation-delay: 0ms;
+  }
+}

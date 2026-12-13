@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api-client";
 import type { Household, Vehicle } from "./registry";
-import { describeRegistryError, ROWS_PER_PAGE, viewForRegistry, type Registry } from "./registry-view";
+import { describeRegistryError, ROWS_PER_PAGE, viewForRegistry, type Registry, type RegistryState } from "./registry-view";
 
 function household(id: number, unit: string): Household {
   return { id, unit, contactName: null, contactPhone: null };
@@ -64,7 +64,7 @@ describe("viewForRegistry search and paging", () => {
 
   it("shows a long list one page at a time and counts the rest", () => {
     const households = Array.from({ length: 120 }, (_, index) => household(index + 1, `U-${index + 1}`));
-    const state = { kind: "loaded", registry: { households, vehicles: [] } } as const;
+    const state: RegistryState = { kind: "loaded", registry: { households, vehicles: [] } };
     const firstPage = viewForRegistry(state, FIRST_PAGE);
     const lastPage = viewForRegistry(state, { query: "", visibleLimit: ROWS_PER_PAGE * 3 });
     expect(firstPage).toMatchObject({ kind: "list", matchCount: 120, hiddenCount: 70 });
