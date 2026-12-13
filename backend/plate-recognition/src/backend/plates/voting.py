@@ -7,10 +7,20 @@ class NoReadsToVoteError(ValueError):
     pass
 
 
+class InvalidConfidenceError(ValueError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class TextSighting:
     text: str
     confidence: float
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.confidence <= 1.0:
+            raise InvalidConfidenceError(
+                f"confidence must be within 0 and 1, got {self.confidence}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,12 +50,13 @@ def vote_character(
     return winner, weight_by_character[winner] / sighting_count
 
 
-def vote_plate(sightings: Sequence[TextSighting]) -> VotedPlate:
+def vote_plate(sightings: Sequence[TextSighting], min_votes: int = 1) -> VotedPlate:
     if not sightings:
         raise NoReadsToVoteError("cannot vote on a plate with no reads")
     length = vote_length(sightings)
     same_length = [sighting for sighting in sightings if len(sighting.text) == length]
-    votes = [vote_character(same_length, position, len(sightings)) for position in range(length)]
+    vote_count = max(len(sightings), min_votes)
+    votes = [vote_character(same_length, position, vote_count) for position in range(length)]
     return VotedPlate(
         text="".join(character for character, _ in votes),
         confidence=min(share for _, share in votes),

@@ -1,6 +1,12 @@
 import pytest
 
-from backend.plates.voting import NoReadsToVoteError, TextSighting, VotedPlate, vote_plate
+from backend.plates.voting import (
+    InvalidConfidenceError,
+    NoReadsToVoteError,
+    TextSighting,
+    VotedPlate,
+    vote_plate,
+)
 
 
 def sightings(*reads: tuple[str, float]) -> list[TextSighting]:
@@ -43,3 +49,15 @@ def test_a_single_read_is_its_own_vote():
 def test_voting_on_no_reads_is_refused():
     with pytest.raises(NoReadsToVoteError):
         vote_plate([])
+
+
+def test_fewer_reads_than_the_minimum_count_the_missing_votes_as_zero():
+    voted = vote_plate(sightings(("WXY1234", 0.9)), min_votes=3)
+
+    assert voted == VotedPlate(text="WXY1234", confidence=pytest.approx(0.3))
+
+
+@pytest.mark.parametrize("bad_confidence", [-0.1, 1.5, float("nan")])
+def test_a_confidence_outside_zero_to_one_is_refused(bad_confidence):
+    with pytest.raises(InvalidConfidenceError):
+        TextSighting(text="WXY1234", confidence=bad_confidence)
