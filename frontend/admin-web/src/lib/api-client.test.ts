@@ -17,6 +17,13 @@ describe("createApiClient", () => {
     expect(calls[0].init).toMatchObject({ method: "POST", credentials: "include", body: '{"name":"gate"}' });
   });
 
+  it("sends CSV text as-is with a CSV content type", async () => {
+    const { client, calls } = clientAnswering({ "/things": { status: 200, body: {} } });
+    await client.request("/things", { method: "POST", csvBody: "unit,plate\nA-1,WXY 1234\n" });
+    expect(calls[0].init.body).toBe("unit,plate\nA-1,WXY 1234\n");
+    expect(calls[0].init.headers).toEqual({ "content-type": "text/csv; charset=utf-8" });
+  });
+
   it("reports an expired session when a signed-in request gets 401", async () => {
     const { client, onSessionExpired } = clientAnswering({ "/things": { status: 401 } });
     await expect(client.request("/things")).rejects.toBeInstanceOf(UnauthenticatedError);
