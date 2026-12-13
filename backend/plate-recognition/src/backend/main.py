@@ -1,21 +1,72 @@
 import logging
+import queue
+import threading
+from collections.abc import Callable, Sequence
 
+from backend.camera import CameraSource, Frame, open_camera_source
 from backend.config import Settings, get_settings
-from backend.gates import configure_gates, describe_gate
+from backend.gates import ConfiguredGate, configure_gates, describe_gate
 
 logger = logging.getLogger("plate-recognition")
+
+FrameHandler = Callable[[Frame], None]
+GateRunner = Callable[[ConfiguredGate], None]
 
 
 def build_startup_message(settings: Settings) -> str:
     return f"plate-recognition ready, api {settings.api_url}"
 
 
+def run_pipeline(source: CameraSource, handle_frame: FrameHandler) -> None:
+    for frame in source.frames():
+        handle_frame(frame)
+
+
+def log_frame(frame: Frame) -> None:
+    logger.debug("frame %s", frame.shape)
+
+
+def run_gate(gate: ConfiguredGate) -> None:
+    run_pipeline(open_camera_source(gate.config.camera), log_frame)
+
+
+class GateStoppedError(RuntimeError):
+    pass
+
+
+GateOutcomes = queue.SimpleQueue[Exception | None]
+
+
+def run_and_report(gate: ConfiguredGate, run: GateRunner, outcomes: GateOutcomes) -> None:
+    try:
+        run(gate)
+    except Exception as error:
+        logger.exception("gate %s stopped", gate.config.id)
+        outcomes.put(error)
+        return
+    outcomes.put(None)
+
+
+def run_gates(gates: Sequence[ConfiguredGate], run: GateRunner = run_gate) -> None:
+    outcomes: GateOutcomes = queue.SimpleQueue()
+    for gate in gates:
+        threading.Thread(
+            target=run_and_report, args=(gate, run, outcomes), name=gate.config.id, daemon=True
+        ).start()
+    for _ in gates:
+        error = outcomes.get()
+        if error is not None:
+            raise GateStoppedError("a gate stopped; restart the service") from error
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
-    for gate in configure_gates(settings.gates):
+    gates = configure_gates(settings.gates)
+    for gate in gates:
         logger.info(describe_gate(gate))
     logger.info(build_startup_message(settings))
+    run_gates(gates)
 
 
 if __name__ == "__main__":
