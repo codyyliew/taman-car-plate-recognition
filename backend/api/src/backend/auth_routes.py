@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from backend.accounts import Account, Email, Password
+from backend.accounts import Account, Email, InviteToken, Password, StorableText
 from backend.auth import (
     DatabaseSession,
     SignedInUser,
@@ -23,11 +23,11 @@ router = APIRouter(prefix="/auth")
 
 class LoginRequest(BaseModel):
     email: Email
-    password: str
+    password: StorableText
 
 
 class AcceptInviteRequest(BaseModel):
-    token: str
+    token: InviteToken
     password: Password
 
 

@@ -1,3 +1,4 @@
+import json
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -215,3 +216,22 @@ def test_unknown_email_still_runs_a_password_check(
     monkeypatch.setattr(auth_routes, "is_password_correct", record_check)
     assert login(client, "nobody@example.test") == 401
     assert checked_hashes == [None]
+
+
+def post_escaped_json(client: TestClient, path: str, body: dict[str, str]) -> int:
+    client_without_raise = TestClient(client.app, raise_server_exceptions=False)
+    response = client_without_raise.post(
+        path, content=json.dumps(body), headers={"content-type": "application/json"}
+    )
+    return response.status_code
+
+
+@pytest.mark.parametrize("email", ["a\u0000b@example.test", "\ud800@example.test"])
+def test_login_with_unstorable_email_is_refused_not_crashed(client: TestClient, email: str):
+    assert post_escaped_json(client, "/auth/login", {"email": email, "password": "x"}) == 422
+
+
+@pytest.mark.parametrize("text", ["a\u0000" * 12, "\ud800" * 12])
+def test_accept_invite_with_unstorable_input_is_refused_not_crashed(client: TestClient, text: str):
+    for body in ({"token": text, "password": PASSWORD}, {"token": "abc", "password": text}):
+        assert post_escaped_json(client, "/auth/accept-invite", body) == 422
