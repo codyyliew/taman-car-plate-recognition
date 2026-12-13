@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 
+from check_commit_message import MAX_LENGTH, find_title_problems
 from check_context_files import MAX_LINES, find_missing_claude_files, find_problems
 from check_python_comments import find_violations
 
@@ -49,6 +50,36 @@ class ContextFilesTest(unittest.TestCase):
         problems = find_missing_claude_files(paths)
         self.assertEqual(len(problems), 1)
         self.assertTrue(problems[0].startswith("web/AGENTS.md"))
+
+
+
+class CommitMessageTest(unittest.TestCase):
+    def test_accepts_type_scope_and_description(self) -> None:
+        for title in (
+            "feat(plate-recognition): read plates from an RTSP stream",
+            "fix(api): reject a revoked device key",
+            "ci(repo): enforce squash merge",
+            "refactor(admin-web)!: rename the event log route",
+        ):
+            self.assertEqual(find_title_problems(title), [], title)
+
+    def test_rejects_missing_scope_unknown_type_and_bad_spacing(self) -> None:
+        for title in (
+            "feat: add camera source",
+            "feature(api): add login",
+            "fix(API): uppercase scope",
+            "fix(api):no space",
+            "Scaffold api and admin-web",
+        ):
+            self.assertIn("type(scope): description", find_title_problems(title)[0], title)
+
+    def test_rejects_long_title(self) -> None:
+        title = "feat(api): " + "x" * MAX_LENGTH
+        self.assertTrue(any("max" in problem for problem in find_title_problems(title)))
+
+    def test_allows_git_generated_messages(self) -> None:
+        for title in ("Merge branch 'main' into feat", 'Revert "feat(api): add login"', "fixup! feat(api): x"):
+            self.assertEqual(find_title_problems(title), [], title)
 
 
 if __name__ == "__main__":
