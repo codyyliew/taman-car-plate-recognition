@@ -114,3 +114,35 @@ def add_committee_actor(engine: Engine) -> int:
         database.add(user)
         database.commit()
         return user.id
+
+
+def test_change_to_an_expired_row_is_logged_with_its_previous_value(migrated_database: Engine):
+    start_audit_trail()
+    actor = add_committee_actor(migrated_database)
+    with Session(migrated_database) as database:
+        act_as(database, actor)
+        gate = Gate(name="Side", type="visitor")
+        database.add(gate)
+        database.commit()
+        gate.type = "exit"
+        database.commit()
+    update = audit_entries(migrated_database)[-1]
+    assert (update.action, update.before, update.after) == (
+        "update",
+        {"name": "Side", "type": "visitor"},
+        {"name": "Side", "type": "exit"},
+    )
+
+
+def test_missing_side_of_an_entry_is_stored_as_sql_null(
+    committee_client: TestClient, migrated_database: Engine
+):
+    committee_client.post("/households", json={"unit": "G-1"})
+    with Session(migrated_database) as database:
+        entry_id = database.scalars(
+            select(AuditLogEntry.id).where(AuditLogEntry.entity_type == "households")
+        ).one()
+        is_sql_null = database.scalar(
+            select(AuditLogEntry.before.is_(None)).where(AuditLogEntry.id == entry_id)
+        )
+    assert is_sql_null is True

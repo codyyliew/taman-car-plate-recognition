@@ -1,7 +1,8 @@
+from collections.abc import Callable
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Connection, event, insert, inspect
+from sqlalchemy import Connection, event, insert, inspect, null
 from sqlalchemy.orm import Mapper, Session, object_session
 
 from backend.schema import AuditLogEntry, Base, Gate, GateDevice, Household, User, Vehicle
@@ -66,8 +67,8 @@ def write_entry(
             action=action,
             entity_type=mapper.local_table.name,
             entity_id="-".join(str(key) for key in mapper.primary_key_from_instance(target)),
-            before=before,
-            after=after,
+            before=null() if before is None else before,
+            after=null() if after is None else after,
         )
     )
 
@@ -93,8 +94,23 @@ AUDIT_LISTENERS = {
 }
 
 
+def keep_previous_value(target: Base, value: object, previous: object, initiator: object) -> None:
+    return None
+
+
+def listen_once(target: object, event_name: str, listener: Callable[..., None]) -> None:
+    if not event.contains(target, event_name, listener):
+        event.listen(target, event_name, listener)
+
+
+def load_previous_value_on_change(attribute: object) -> None:
+    if not event.contains(attribute, "set", keep_previous_value):
+        event.listen(attribute, "set", keep_previous_value, active_history=True)
+
+
 def start_audit_trail() -> None:
-    for audited in AUDITED_FIELDS:
+    for audited, field_names in AUDITED_FIELDS.items():
         for event_name, listener in AUDIT_LISTENERS.items():
-            if not event.contains(audited, event_name, listener):
-                event.listen(audited, event_name, listener)
+            listen_once(audited, event_name, listener)
+        for name in field_names:
+            load_previous_value_on_change(getattr(audited, name))
