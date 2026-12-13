@@ -25,6 +25,7 @@ Plate recognition, on the host so it can reach the camera:
     API_URL=http://localhost:8000 DEVICE_KEY=<key> uv run python -m backend.main
 
 `PLATE_DETECTOR_MODEL` and `PLATE_OCR_MODEL` pick the plate models. They download (about 11 MB) to `~/.cache/open-image-models` and `~/.cache/fast-plate-ocr` on first use, so run once online before a gate computer goes offline.
+`GATES` (JSON list of gates: id, name, type `resident|visitor|exit`, camera, actuator) must be set too; `.env.example` has a three-gate example.
 
 ## Checks
 

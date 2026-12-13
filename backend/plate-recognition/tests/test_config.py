@@ -5,9 +5,8 @@ from backend.config import get_settings
 
 
 @pytest.fixture(autouse=True)
-def required_settings(monkeypatch):
-    monkeypatch.setenv("API_URL", "http://api.test:8000")
-    monkeypatch.setenv("DEVICE_KEY", "test-key")
+def required_settings(service_environment):
+    monkeypatch = service_environment
     monkeypatch.delenv("PLATE_DETECTOR_MODEL", raising=False)
     monkeypatch.delenv("PLATE_OCR_MODEL", raising=False)
 

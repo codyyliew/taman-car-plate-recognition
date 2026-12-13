@@ -1,0 +1,42 @@
+name: backend-api
+
+on:
+  pull_request:
+    paths: ["backend/api/**", ".github/workflows/backend-api.yml"]
+  push:
+    branches: [main]
+    paths: ["backend/api/**", ".github/workflows/backend-api.yml"]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: api
+          POSTGRES_PASSWORD: api
+          POSTGRES_DB: api
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U api" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://api:api@localhost:5432/api
+    defaults:
+      run:
+        working-directory: backend/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - run: docker buildx build --platform linux/arm64 ./backend/api

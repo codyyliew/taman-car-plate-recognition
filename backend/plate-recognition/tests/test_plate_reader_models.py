@@ -25,9 +25,10 @@ def generate_plate_frame() -> Frame:
 
 @pytest.fixture(scope="module")
 def default_reader() -> FastAlprPlateReader:
-    defaults = Settings(api_url="http://api.test", device_key="unused")
+    detector_model = Settings.model_fields["plate_detector_model"].default
+    ocr_model = Settings.model_fields["plate_ocr_model"].default
     try:
-        return create_fast_alpr_reader(defaults.plate_detector_model, defaults.plate_ocr_model)
+        return create_fast_alpr_reader(detector_model, ocr_model)
     except URLError as error:
         pytest.skip(f"plate models not downloadable offline: {error.reason}")
 
