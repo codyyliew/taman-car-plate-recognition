@@ -55,9 +55,11 @@ def test_simulated_actuator_logs_the_gate_opening(caplog):
 def test_simulated_actuator_refuses_a_pulse_that_is_not_positive(pulse_ms, caplog):
     actuator = SimulatedGateActuator("resident-main")
 
-    with caplog.at_level(logging.INFO, logger="plate-recognition.actuator"):
-        with pytest.raises(InvalidPulseError):
-            actuator.open(pulse_ms)
+    with (
+        caplog.at_level(logging.INFO, logger="plate-recognition.actuator"),
+        pytest.raises(InvalidPulseError),
+    ):
+        actuator.open(pulse_ms)
     assert caplog.messages == []
 
 
