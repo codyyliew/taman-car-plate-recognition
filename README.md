@@ -24,6 +24,10 @@ Needs Docker, [uv](https://docs.astral.sh/uv/), pnpm (`corepack enable`) and `ma
 `PLATE_DETECTOR_MODEL` and `PLATE_OCR_MODEL` pick the plate models. They download (about 11 MB) to `~/.cache/open-image-models` and `~/.cache/fast-plate-ocr` on first use, so run once online before a gate computer goes offline.
 `GATES` in `.env` is a JSON list of gates (id, name, type `resident|visitor|exit`, camera, actuator); `.env.example` has a three-gate example. Database passwords are only read when the Postgres volume is first created: changing `API_DB_PASSWORD` later needs the volume recreated.
 
+The first committee account comes from a one-off command (it prompts for the password); every other account is invited from the API (`POST /users` returns a one-time link that expires after 72 hours):
+
+    docker compose exec -it api python -m backend.create_committee chair@example.com "Chair Name"
+
 ## Checks
 
 Per service, as CI and `.claude/skills/agent-work/SKILL.md` run them:
