@@ -50,7 +50,7 @@ def empty_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
         connection.execute(text(f'CREATE SCHEMA "{schema}"'))
     schema_url = url_in_schema(server_url, schema)
     monkeypatch.setenv("DATABASE_URL", schema_url.render_as_string(hide_password=False))
-    monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
+    monkeypatch.delenv("ADMIN_WEB_ORIGIN", raising=False)
     engine = create_engine(schema_url)
     yield engine
     engine.dispose()
