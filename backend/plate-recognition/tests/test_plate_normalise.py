@@ -34,3 +34,11 @@ def test_normalise_plate_refuses_a_plate_with_no_letters_or_digits(raw_plate):
 def test_normalise_plate_is_idempotent():
     once = normalise_plate("wxy 1234")
     assert normalise_plate(once) == once
+
+
+@pytest.mark.parametrize("raw_plate", ["WXYé1234", "WXY 1234 中", "ß1", "WXY1234́"])
+def test_normalise_plate_refuses_a_character_that_is_not_a_plate_character_or_separator(
+    raw_plate,
+):
+    with pytest.raises(InvalidPlateError):
+        normalise_plate(raw_plate)
