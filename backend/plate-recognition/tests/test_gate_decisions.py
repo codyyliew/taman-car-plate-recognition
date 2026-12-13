@@ -180,7 +180,9 @@ def test_an_alerting_rule_on_a_gate_type_without_a_custom_message_still_names_th
     gates_by_type, matcher
 ):
     exit_gate = gates_by_type["exit"]
-    alerting_exit = ConfiguredGate(config=exit_gate.config, rule=ResidentGateRule())
+    alerting_exit = ConfiguredGate(
+        config=exit_gate.config, rule=ResidentGateRule(), actuator=exit_gate.actuator
+    )
 
     decision = decide_gate_action(alerting_exit, matcher, read_plate("JKL9876", CONFIDENT))
 
