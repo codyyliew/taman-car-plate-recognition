@@ -1,0 +1,116 @@
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from backend.audit import act_as, start_audit_trail
+from backend.schema import AuditLogEntry, Gate, GateDevice, User
+
+
+def audit_entries(engine: Engine) -> list[AuditLogEntry]:
+    with Session(engine) as database:
+        query = select(AuditLogEntry).where(AuditLogEntry.actor_user_id.is_not(None))
+        return list(database.scalars(query.order_by(AuditLogEntry.id)))
+
+
+def committee_id(engine: Engine) -> int:
+    with Session(engine) as database:
+        return database.scalars(select(User.id).where(User.role == "committee")).one()
+
+
+def test_household_writes_are_logged_with_actor_and_before_after(
+    committee_client: TestClient, migrated_database: Engine
+):
+    created = committee_client.post("/households", json={"unit": "A-1", "contact_name": "Aminah"})
+    household_id = created.json()["id"]
+    committee_client.put(f"/households/{household_id}", json={"unit": "A-2"})
+    committee_client.delete(f"/households/{household_id}")
+    entries = audit_entries(migrated_database)
+    assert [(e.action, e.entity_type, e.entity_id) for e in entries] == [
+        ("create", "households", str(household_id)),
+        ("update", "households", str(household_id)),
+        ("delete", "households", str(household_id)),
+    ]
+    assert {e.actor_user_id for e in entries} == {committee_id(migrated_database)}
+    assert entries[0].before is None
+    assert entries[1].before == {"unit": "A-1", "contact_name": "Aminah", "contact_phone": None}
+    assert entries[1].after == {"unit": "A-2", "contact_name": None, "contact_phone": None}
+    assert entries[2].before == entries[1].after
+    assert entries[2].after is None
+
+
+def test_vehicle_writes_are_logged(committee_client: TestClient, migrated_database: Engine):
+    household_id = committee_client.post("/households", json={"unit": "B-1"}).json()["id"]
+    vehicle = {"household_id": household_id, "plate": "wxy 1234"}
+    vehicle_id = committee_client.post("/vehicles", json=vehicle).json()["id"]
+    committee_client.put(f"/vehicles/{vehicle_id}", json=vehicle | {"is_active": False})
+    committee_client.delete(f"/vehicles/{vehicle_id}")
+    vehicle_entries = [e for e in audit_entries(migrated_database) if e.entity_type == "vehicles"]
+    assert [e.action for e in vehicle_entries] == ["create", "update", "delete"]
+    assert vehicle_entries[0].after == {
+        "household_id": household_id,
+        "plate": "wxy 1234",
+        "plate_normalised": "WXY1234",
+        "is_active": True,
+    }
+    assert vehicle_entries[1].before["is_active"] is True
+    assert vehicle_entries[1].after["is_active"] is False
+
+
+def test_csv_import_logs_each_created_household_and_vehicle(
+    committee_client: TestClient, migrated_database: Engine
+):
+    response = committee_client.post(
+        "/vehicles/import",
+        content="unit,plate\nC-1,ABC 1\nC-1,ABC 2\n",
+        headers={"content-type": "text/csv"},
+    )
+    assert response.status_code == 200, response.text
+    created = [(e.action, e.entity_type) for e in audit_entries(migrated_database)]
+    assert created == [("create", "households"), ("create", "vehicles"), ("create", "vehicles")]
+
+
+def test_invited_user_is_logged_without_secrets(
+    committee_client: TestClient, migrated_database: Engine
+):
+    invite = {"email": "guard@example.test", "display_name": "Guard", "role": "guard"}
+    assert committee_client.post("/users", json=invite).status_code == 201
+    (entry,) = audit_entries(migrated_database)
+    assert (entry.action, entry.entity_type) == ("create", "users")
+    assert entry.after == invite | {"disabled_at": None}
+
+
+def test_unchanged_replace_and_refused_write_log_nothing(
+    committee_client: TestClient, migrated_database: Engine
+):
+    household = {"unit": "D-1", "contact_name": None, "contact_phone": None}
+    household_id = committee_client.post("/households", json=household).json()["id"]
+    assert committee_client.put(f"/households/{household_id}", json=household).status_code == 200
+    assert committee_client.post("/households", json=household).status_code == 409
+    assert [e.action for e in audit_entries(migrated_database)] == ["create"]
+
+
+def test_gate_and_device_writes_are_logged(migrated_database: Engine):
+    start_audit_trail()
+    actor = add_committee_actor(migrated_database)
+    with Session(migrated_database) as database:
+        act_as(database, actor)
+        gate = Gate(name="Main", type="resident")
+        database.add(gate)
+        database.flush()
+        database.add(GateDevice(gate_id=gate.id, name="Pi", key_hash="secret-hash"))
+        database.commit()
+        gate_id = gate.id
+    entries = audit_entries(migrated_database)
+    assert [(e.entity_type, e.actor_user_id) for e in entries] == [
+        ("gates", actor),
+        ("gate_devices", actor),
+    ]
+    assert entries[1].after == {"gate_id": gate_id, "name": "Pi", "revoked_at": None}
+
+
+def add_committee_actor(engine: Engine) -> int:
+    with Session(engine) as database:
+        user = User(email="actor@example.test", display_name="Actor", role="committee")
+        database.add(user)
+        database.commit()
+        return user.id
