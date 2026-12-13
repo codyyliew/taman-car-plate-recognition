@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.api import create_app
 from backend.auth import hash_password
+from backend.create_committee import main as create_committee_main
 from backend.schema import User, UserSession
 
 PUBLIC_ROUTES = {("GET", "/healthz"), ("POST", "/auth/login"), ("POST", "/auth/accept-invite")}
@@ -190,3 +191,12 @@ def test_invite_url_points_at_admin_web(client: TestClient, migrated_database: E
         "/users", json={"email": "g@example.test", "display_name": "G", "role": "guard"}
     )
     assert response.json()["invite_url"].startswith("http://admin.test/accept-invite#token=")
+
+
+def test_create_committee_command_makes_an_account_that_can_log_in(
+    client: TestClient, migrated_database: Engine
+):
+    create_committee_main(["Chair@Example.test", "Chair"], lambda: PASSWORD)
+    assert login(client, "chair@example.test") == 200
+    assert client.get("/auth/me").json()["role"] == "committee"
+    assert invite(client, "guard2@example.test")
