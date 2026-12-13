@@ -29,6 +29,13 @@ For each open PR labeled `agent-revise` (`gh api "repos/{o}/{r}/issues?labels=ag
 2. Address each one in its own small commit, run the Checks, push.
 3. Comment `agent-work:` plus one line per review comment saying what changed or why not. Remove `agent-revise`.
 
+## 1b. Held PRs
+For each open PR labeled `agent-pr` that has any `held:` label and no `agent-blocked` (`gh api "repos/{o}/{r}/issues?labels=agent-pr&state=open"`):
+1. Check out its branch and update it from `origin/main` with a merge commit (never rebase or force-push); push if that changed it, which starts CI again.
+2. `held:ci-failed` or `held:review-findings`: count the earlier `agent-work: fix attempt` comments. Under 3: fix the failing run or finding in small commits, run the Checks, push, and comment `agent-work: fix attempt <k>:` with what changed. At 3: add `agent-blocked` and comment `agent-work: held for review:` with what still fails, ending with `@codyy6`; skip the rest of this PR.
+3. Remove every `held:` label (`gh api -X DELETE repos/{o}/{r}/issues/<pr>/labels/<label>`), then run the step 2.9 merge gate on the new head commit; it re-adds the labels of conditions that still fail.
+These count toward the session like issues do.
+
 ## 2. New issues, oldest first, as many as the session allows
 List: `gh api "repos/{o}/{r}/issues?labels=agent-ready&state=open&sort=created&direction=asc"` (skip items with a `pull_request` key). Skip an issue that already has an open PR (`gh api "search/issues?q=repo:{o}/{r}+is:pr+is:open+<n>+in:body"`), or that has an open blocker (any `state` of `open` in `gh api repos/{o}/{r}/issues/<n>/dependencies/blocked_by`); leave it `agent-ready` for a later run.
 
@@ -43,11 +50,15 @@ For each issue:
    - `draft=true` if any Check still fails after 3 rounds; otherwise `false`.
    - Body, at most 5 lines: `Closes #<n>`, what changed and why, how it was checked (commands and result), decisions made without the user, anything skipped.
 8. Label the PR `agent-pr` (`gh api repos/{o}/{r}/issues/<pr>/labels -f "labels[]=agent-pr"`). If the PR is a draft, add `agent-blocked` and comment `agent-work:` with the failing check.
-9. Merge gate, for a non-draft PR. Merge only if every condition holds; otherwise comment `agent-work: held for review:` with the failed condition and move on.
-   - Human-only paths: no file from `gh api repos/{o}/{r}/pulls/<pr>/files --paginate --jq '.[].filename'` is under `.github/`, `.claude/`, `.githooks/`, `scripts/ci/` or `migrations/`, or is named `auth.py`, `schema.py`, `pyproject.toml`, `uv.lock`, `package.json`, `pnpm-lock.yaml`, `Dockerfile`, `docker-compose*.yml`, `.env.example`, `CLAUDE.md` or `AGENTS.md`, or has `actuator` in its path (gate control stays human-reviewed).
-   - Reviews: `security-check` proved no finding and `cross-review` on the diff has no act finding left.
-   - CI: poll `gh api "repos/{o}/{r}/actions/runs?head_sha=<sha>"` every 60 seconds, at most 30 minutes, until every run is `completed`. Every `conclusion` is `success`, and for each touched `backend/<service>` or `frontend/<app>` a run with `path` `.github/workflows/backend-<service>.yml` or `frontend-<app>.yml` is present.
+9. Merge gate, for a non-draft PR. Check every condition, not only the first that fails. Merge only if all hold; otherwise add the `held:` label of each failed condition (`gh api repos/{o}/{r}/issues/<pr>/labels -f "labels[]=<label>"`), comment `agent-work: held for review:` with one line per failed condition naming its label and the exact file, run or finding, and move on.
+   - Protected files (`held:protected-files`), checked against `gh api repos/{o}/{r}/pulls/<pr>/files --paginate --jq '.[].filename'` and the diff:
+     - Always human: any file under `.github/`, `.claude/`, `.githooks/` or `scripts/ci/`, named `CLAUDE.md`, `AGENTS.md`, `auth.py`, `Dockerfile` or `docker-compose*.yml`, or with `actuator` in its path (gate control). Any one of these holds the PR.
+     - Dependencies (`pyproject.toml`, `uv.lock`, `package.json`, `pnpm-lock.yaml`): pass only if every dependency added or version-bumped in `pyproject.toml` or `package.json` is named in the issue's `## Approved changes`; lockfile changes must come from those manifests (`uv lock` / `pnpm install`), not hand edits.
+     - Migrations (`migrations/`, `schema.py`): pass only if the issue's `## Approved changes` names the migration, and a test in the service's suite runs Alembic `upgrade head`, `downgrade base`, `upgrade head` against the CI database and passed in this PR's CI run.
+     - `.env.example`: pass only if lines are added, none removed or renamed, every value is a placeholder (never a real secret), and each added variable is read by that service's `config.py`.
+   - Reviews (`held:review-findings`): `security-check` proved no finding and `cross-review` on the diff has no act finding left.
+   - CI: poll `gh api "repos/{o}/{r}/actions/runs?head_sha=<sha>"` every 60 seconds, at most 30 minutes, until every run is `completed`. For each touched `backend/<service>` or `frontend/<app>` a run with `path` `.github/workflows/backend-<service>.yml` or `frontend-<app>.yml` is present (else `held:no-ci`), and every `conclusion` is `success` with all runs finished in time (else `held:ci-failed`).
    - Merge exactly the checked commit: `gh api -X PUT repos/{o}/{r}/pulls/<pr>/merge -f merge_method=squash -f sha=<sha>`, then comment `agent-work: merged` with the runs that passed. `Closes #<n>` closes the issue, which unblocks its dependents for the next run.
 
 ## 3. Finish
-End the session with a short report: each PR URL with merged, held (and why) or draft, each blocked issue with its question, and anything skipped with the reason.
+End the session with a short report: each PR URL with merged, held (with its `held:` labels) or draft, each blocked issue with its question, and anything skipped with the reason.
