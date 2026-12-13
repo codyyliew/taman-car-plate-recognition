@@ -7,4 +7,4 @@ COPY . .
 RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 USER nobody
-CMD ["python", "-m", "backend.agent"]
+CMD ["python", "-m", "backend.main"]

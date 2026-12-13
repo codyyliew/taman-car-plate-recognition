@@ -6,7 +6,7 @@ Plate recognition for a housing area's gates. How it works: `CLAUDE.md`. Roadmap
 |---|---|---|
 | API (FastAPI) | `backend/api` | http://localhost:8000 (`/healthz`, `/docs`) |
 | Admin web (Next.js) | `frontend/admin-web` | http://localhost:3000 |
-| Gate agent | `backend/gate-agent` | runs on the host, not in compose |
+| Plate recognition | `backend/plate-recognition` | runs on the host, not in compose |
 | Postgres 17 | compose `postgres` | internal only |
 | Object storage (snapshots, SeaweedFS S3) | compose `object-storage` | http://127.0.0.1:8333 (S3 API, no credentials locally until #22) |
 
@@ -19,10 +19,10 @@ Needs Docker, [uv](https://docs.astral.sh/uv/) and pnpm (`corepack enable`).
     docker compose up -d --build
     curl http://localhost:8000/healthz
 
-Gate agent, on the host so it can reach the camera:
+Plate recognition, on the host so it can reach the camera:
 
-    cd backend/gate-agent
-    API_URL=http://localhost:8000 DEVICE_KEY=<key> uv run python -m backend.agent
+    cd backend/plate-recognition
+    API_URL=http://localhost:8000 DEVICE_KEY=<key> uv run python -m backend.main
 
 ## Checks
 

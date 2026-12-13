@@ -1,14 +1,17 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.agent import build_startup_message
 from backend.config import get_settings
+from backend.main import build_startup_message
 
 
 def test_startup_message_names_the_api(monkeypatch):
     monkeypatch.setenv("API_URL", "http://api.test:8000")
     monkeypatch.setenv("DEVICE_KEY", "test-key")
-    assert build_startup_message(get_settings()) == "gate-agent ready, api http://api.test:8000/"
+    assert (
+        build_startup_message(get_settings())
+        == "plate-recognition ready, api http://api.test:8000/"
+    )
 
 
 def test_settings_refuse_a_missing_device_key(monkeypatch):

@@ -1,4 +1,4 @@
-# gate-agent
+# plate-recognition
 
 Runs on the gate computer (a laptop with a webcam for the PoC): reads plates from each gate's camera, decides by gate type and drives the gate.
 
@@ -16,4 +16,4 @@ Runs on the gate computer (a laptop with a webcam for the PoC): reads plates fro
 - A low-confidence read or an ambiguous look-alike match never opens a gate.
 - The exit gate only logs. Nothing here may block or delay RFID at the resident gate.
 - Never log or print `DEVICE_KEY`. Never commit real snapshots.
-- Not part of `docker-compose.yml`: it needs the host camera, so run it with `uv run python -m backend.agent`.
+- Not part of `docker-compose.yml`: it needs the host camera, so run it with `uv run python -m backend.main`.

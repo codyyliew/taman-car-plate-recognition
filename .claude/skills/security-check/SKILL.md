@@ -13,7 +13,7 @@ Read-only. Probes run against the local stack or a throwaway database, never a s
 For each item the target touches, find the code, then try to break it:
 - Roles: committee manages households, vehicles, gates and users; guard only reads alerts and adds notes. Probe: every management route with a guard session and with no session must be refused.
 - Sessions and CORS: session cookies stay `HttpOnly`, `Secure`, `SameSite=Lax`; CORS allows credentials only for the admin-web origin, no wildcard, no reflected origin. No token reaches JavaScript, `localStorage`, a URL or a `NEXT_PUBLIC_*` variable.
-- Gate devices: each gate-agent authenticates with its own revocable key and can only pull the allowlist and post events for its own gates. Probe: a revoked key, another gate's id, or a replayed event id must not create or change an event.
+- Gate devices: each plate-recognition service authenticates with its own revocable key and can only pull the allowlist and post events for its own gates. Probe: a revoked key, another gate's id, or a replayed event id must not create or change an event.
 - Gate opening: only a registered, high-confidence, unambiguous match at a `resident` gate reaches the actuator. Probe: low-confidence, look-alike-ambiguous, deactivated-plate and other-gate-type reads must not open.
 - Snapshots: served only through short-lived signed URLs to authenticated roles; never a public bucket or a guessable path. Deleted after the configured retention.
 - Account enumeration: login answers the same for unknown and known emails, in body, status and timing.

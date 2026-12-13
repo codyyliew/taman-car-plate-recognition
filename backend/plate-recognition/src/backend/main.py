@@ -2,11 +2,11 @@ import logging
 
 from backend.config import Settings, get_settings
 
-logger = logging.getLogger("gate-agent")
+logger = logging.getLogger("plate-recognition")
 
 
 def build_startup_message(settings: Settings) -> str:
-    return f"gate-agent ready, api {settings.api_url}"
+    return f"plate-recognition ready, api {settings.api_url}"
 
 
 def main() -> None:
