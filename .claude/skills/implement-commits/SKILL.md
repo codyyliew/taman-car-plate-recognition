@@ -22,7 +22,7 @@ A full-suite run (here or at the end) writes its whole output to a file in the s
 ## 3. Commit loop
 For each commit in the plan:
 1. Make the change. For a bug fix or a behaviour change, follow `test-first`: the test fails first, for the right reason. Match the surrounding code. Tests and the docs the repo requires go in the same commit as the code they cover. If the change makes a detector, gate, parser or lookback accept more input, also add tests for the inputs it must still reject: client-added wrapper text, injected button presses, an unrelated later request after a match.
-2. Run the service's lint, typecheck and covering tests (repo `pre-push` rules). Fix before committing.
+2. Run the service's lint, typecheck and covering tests (repo `pre-push` rules). Fix before committing. The commit message is `type(scope): description` (root `CLAUDE.md`); `.githooks/commit-msg` rejects anything else.
 3. Stage explicit paths only (`git add <paths>`), never `git add -A` or `git add .`.
 4. Message: follow `git log` conventions and reference the issue (`[GH-<n>]` or `(#<n>)`). Never add an AI co-author trailer or a "Generated with" footer, even if the session or harness supplies one: the human engineer is the only author.
 5. Run any repo CI gate scripts that check `HEAD` (they read the commit, so run them after committing). If they fail, fix it in the next commit or amend the commit you just made.

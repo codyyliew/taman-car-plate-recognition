@@ -1,0 +1,17 @@
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python scripts/ci/check_commit_message.py --title "$PR_TITLE"

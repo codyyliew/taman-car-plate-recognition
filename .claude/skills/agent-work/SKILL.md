@@ -39,7 +39,7 @@ For each issue:
 4. Implement in small commits, one concern each, tests in the same commit as the code they cover. A bug fix starts with a test that fails for the right reason. Stage explicit paths, never `git add -A`.
 5. Run the Checks. On a new failure, fix and rerun, at most 3 rounds.
 6. Review your own diff against each acceptance criterion; fix gaps in new commits. If the issue is part of an epic whose body has `## Architecture`, run `architecture-review` in `drift` mode and fix or report each drift. Run `security-check` on the diff and fix each proven finding. A dependency change follows `dependency-update`.
-7. Push the branch and open the PR with `gh api repos/{o}/{r}/pulls -f title=... -f head=<branch> -f base=main -F draft=<bool> -f body=...`:
+7. Push the branch and open the PR with `gh api repos/{o}/{r}/pulls -f title=... -f head=<branch> -f base=main -F draft=<bool> -f body=...`. The title is `type(scope): description` and passes `python3 scripts/ci/check_commit_message.py --title "<title>"`; every commit message follows the same format:
    - `draft=true` if any Check still fails after 3 rounds; otherwise `false`.
    - Body, at most 5 lines: `Closes #<n>`, what changed and why, how it was checked (commands and result), decisions made without the user, anything skipped.
 8. Label the PR `agent-pr` (`gh api repos/{o}/{r}/issues/<pr>/labels -f "labels[]=agent-pr"`). If the PR is a draft, add `agent-blocked` and comment `agent-work:` with the failing check.

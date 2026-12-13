@@ -22,6 +22,7 @@ Plate recognition for a housing area's gates: a registered plate opens the resid
 - Snapshots show vehicles and people: never commit real ones, never make them public, keep them only as long as the configured retention.
 - Dependency changes, CI changes and migrations need approval first.
 - Never commit or push on `main`. For any change, create a branch, commit there, push it, and open a PR with `gh pr create`.
+- Every commit message and PR title is `type(scope): description` (type: feat, fix, chore, ci, docs, refactor, test, perf, build, style, revert; scope: where the change happens, e.g. `api`, `plate-recognition`, `admin-web`, `repo`), at most 72 characters. PRs merge only by squash, and the squash commit takes the PR title. Enforced by `scripts/ci/check_commit_message.py` (`.githooks/commit-msg`, `.github/workflows/pr-title.yml`).
 
 ## Code
 
