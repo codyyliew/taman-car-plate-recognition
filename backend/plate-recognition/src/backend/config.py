@@ -1,5 +1,7 @@
 from typing import Annotated
 
+from fast_plate_ocr.inference.hub import OcrModel
+from open_image_models.detection.core.hub import PlateDetectorModel
 from pydantic import AfterValidator, Field, HttpUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +14,8 @@ class Settings(BaseSettings):
     api_url: HttpUrl
     device_key: str
     gates: Annotated[list[GateConfig], Field(min_length=1), AfterValidator(require_unique_gate_ids)]
+    plate_detector_model: PlateDetectorModel = "yolo-v9-t-384-license-plate-end2end"
+    plate_ocr_model: OcrModel = "cct-xs-v2-global-model"
 
 
 def get_settings() -> Settings:

@@ -59,6 +59,7 @@ def test_service_starts_all_configured_gates_without_logging_camera_secrets(
 ):
     three_gates[1]["camera"]["url"] = "rtsp://admin:camera-secret@camera.test/visitor"
     service_environment.setenv("GATES", json.dumps(three_gates))
+    service_environment.setattr("backend.main.run_gates", lambda gates: None)
     with caplog.at_level(logging.INFO, logger="plate-recognition"):
         main()
     assert [message for message in caplog.messages if message.startswith("gate ")] == [
