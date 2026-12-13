@@ -128,6 +128,8 @@ class Event(Base):
     __table_args__ = (
         CheckConstraint(is_one_of("decision", EVENT_DECISIONS), name="decision"),
         CheckConstraint(is_one_of("match_rule", PLATE_MATCH_RULES), name="match_rule"),
+        CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
+        CheckConstraint(is_normalised_plate("plate_normalised"), name="plate_normalised"),
         Index(None, "gate_id", "occurred_at"),
     )
 

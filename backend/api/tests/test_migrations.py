@@ -110,7 +110,12 @@ def test_plate_not_in_normalised_form_is_refused(migrated_database: Engine, plat
     assert isinstance(refused.value.orig, errors.CheckViolation)
 
 
-def add_event(engine: Engine, match_rule: str) -> None:
+def add_event(
+    engine: Engine,
+    match_rule: str = "exact",
+    confidence: float | None = None,
+    plate_normalised: str | None = None,
+) -> None:
     with Session(engine) as session:
         gate = Gate(name=f"gate {uuid.uuid4().hex}", type="resident")
         session.add(gate)
@@ -126,6 +131,8 @@ def add_event(engine: Engine, match_rule: str) -> None:
                 occurred_at=datetime.now(UTC),
                 decision="alerted",
                 match_rule=match_rule,
+                confidence=confidence,
+                plate_normalised=plate_normalised,
             )
         )
         session.commit()
@@ -136,3 +143,24 @@ def test_every_match_rule_plate_recognition_emits_is_stored(
     migrated_database: Engine, match_rule: str
 ):
     add_event(migrated_database, match_rule)
+
+
+@pytest.mark.parametrize("confidence", [0.0, 0.5, 1.0])
+def test_confidence_between_zero_and_one_is_stored(migrated_database: Engine, confidence: float):
+    add_event(migrated_database, confidence=confidence)
+
+
+@pytest.mark.parametrize("confidence", [-0.01, 1.01, float("nan")])
+def test_confidence_outside_zero_to_one_is_refused(migrated_database: Engine, confidence: float):
+    with pytest.raises(IntegrityError) as refused:
+        add_event(migrated_database, confidence=confidence)
+    assert isinstance(refused.value.orig, errors.CheckViolation)
+
+
+@pytest.mark.parametrize("plate_normalised", ["wa1234b", "WA 1234B", ""])
+def test_event_plate_not_in_normalised_form_is_refused(
+    migrated_database: Engine, plate_normalised: str
+):
+    with pytest.raises(IntegrityError) as refused:
+        add_event(migrated_database, plate_normalised=plate_normalised)
+    assert isinstance(refused.value.orig, errors.CheckViolation)
