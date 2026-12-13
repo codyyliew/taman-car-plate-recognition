@@ -1,4 +1,6 @@
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -100,3 +102,20 @@ def test_unusable_file_is_refused_and_nothing_is_saved(
 ):
     assert import_csv(committee_client, body).status_code == status
     assert count(migrated_database, Household) == 0
+
+
+def test_concurrent_imports_of_the_same_rows_save_once_and_conflict_otherwise(
+    committee_client: TestClient, migrated_database: Engine
+):
+    csv_text = HEADER + "".join(f"U{index},{plate_for(index)},,\n" for index in range(200))
+    start = threading.Barrier(4)
+
+    def import_after_barrier() -> int:
+        start.wait()
+        return import_csv(committee_client, csv_text).status_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        statuses = sorted(pool.map(lambda _: import_after_barrier(), range(4)))
+    assert statuses.count(200) >= 1
+    assert set(statuses) <= {200, 409}
+    assert count(migrated_database, Vehicle) == 200

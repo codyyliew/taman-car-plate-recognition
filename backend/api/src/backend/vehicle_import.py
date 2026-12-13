@@ -142,9 +142,10 @@ def import_rows(batch: ImportBatch, reader: csv.DictReader[str]) -> None:
 def import_vehicles(
     csv_text: Annotated[str, Depends(read_csv_text)], database: DatabaseSession
 ) -> ImportReport:
+    reader = read_rows(csv_text)
     batch = ImportBatch(database)
-    import_rows(batch, read_rows(csv_text))
     try:
+        import_rows(batch, reader)
         database.commit()
     except IntegrityError as error:
         database.rollback()
