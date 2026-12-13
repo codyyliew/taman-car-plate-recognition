@@ -13,8 +13,10 @@ class GateActuator(Protocol):
 
 
 class InvalidPulseError(ValueError):
-    def __init__(self, pulse_ms: int) -> None:
-        super().__init__(f"gate pulse must be a positive number of milliseconds, got {pulse_ms}")
+    def __init__(self, pulse_ms: object) -> None:
+        super().__init__(
+            f"gate pulse must be a positive whole number of milliseconds, got {pulse_ms!r}"
+        )
 
 
 class UnknownActuatorKindError(LookupError):
@@ -22,8 +24,12 @@ class UnknownActuatorKindError(LookupError):
         super().__init__(f"no actuator registered for kind '{kind}'")
 
 
+def is_positive_whole_number(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
 def require_positive_pulse(pulse_ms: int) -> int:
-    if pulse_ms <= 0:
+    if not is_positive_whole_number(pulse_ms):
         raise InvalidPulseError(pulse_ms)
     return pulse_ms
 

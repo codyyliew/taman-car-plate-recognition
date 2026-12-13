@@ -56,8 +56,8 @@ def test_simulated_actuator_logs_the_gate_opening(caplog):
     assert caplog.messages == ["gate resident-main OPEN for 800 ms (simulated), then CLOSED"]
 
 
-@pytest.mark.parametrize("pulse_ms", [0, -1])
-def test_simulated_actuator_refuses_a_pulse_that_is_not_positive(pulse_ms, caplog):
+@pytest.mark.parametrize("pulse_ms", [0, -1, True, 1.5, float("nan"), "5"])
+def test_simulated_actuator_refuses_a_pulse_that_is_not_a_positive_whole_number(pulse_ms, caplog):
     actuator = SimulatedGateActuator("resident-main")
 
     with (
