@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import pytest
 from fakes import FRAME_SIZE, FakeCaptureFactory, make_frame
+from pydantic import ValidationError
 
 from backend.camera import CameraUnavailableError, Frame, open_camera_source
 from backend.gate_config import StreamSource, VideoFileSource, WebcamSource
@@ -96,3 +97,35 @@ def test_reconnect_log_hides_stream_credentials(caplog):
     assert "cam.local/live" in logged
     assert "hunter2" not in logged
     assert "token" not in logged
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "rtsp://admin:pa%2Fss%3Fx%23y@cam.local/live",
+        "rtsp://ad@min:hunter@2@cam.local/live",
+    ],
+)
+def test_reconnect_log_hides_credentials_with_url_delimiters(caplog, url):
+    factory = FakeCaptureFactory([[], [make_frame(1)]])
+    source = open_camera_source(stream(url), factory, sleep=lambda _: None)
+
+    with caplog.at_level(logging.INFO, logger="plate-recognition.camera"):
+        take(source.frames(), 1)
+
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "rtsp://cam.local/live" in logged
+    assert "admin" not in logged
+    assert "hunter" not in logged
+    assert "%2F" not in logged
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["rtsp://admin:pa/ss@cam.local/live", "rtmp://admin:secret@cam.local/live"],
+)
+def test_unparseable_or_unsupported_stream_url_is_refused_without_echoing_it(url):
+    with pytest.raises(ValidationError) as refusal:
+        stream(url)
+
+    assert "admin" not in str(refusal.value)
