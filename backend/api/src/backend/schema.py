@@ -29,7 +29,7 @@ NAMING_CONVENTION = {
 GATE_TYPES = ("resident", "visitor", "exit")
 USER_ROLES = ("committee", "guard")
 EVENT_DECISIONS = ("opened", "alerted", "logged")
-PLATE_MATCH_RULES = ("exact", "lookalike")
+PLATE_MATCH_RULES = ("exact", "look_alike")
 AUDIT_ACTIONS = ("create", "update", "delete")
 NORMALISED_PLATE_PATTERN = "^[A-Z0-9]+$"
 
