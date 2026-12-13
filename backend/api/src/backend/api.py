@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from backend import audit, audit_log, auth_routes, households, users, vehicle_import, vehicles
+from backend import audit_log, auth_routes, households, users, vehicle_import, vehicles
 from backend.config import get_settings
 from backend.db import make_engine
 
@@ -39,7 +39,6 @@ async def refuse_invalid_request(request: Request, error: RequestValidationError
 
 
 def create_app() -> FastAPI:
-    audit.start_audit_trail()
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,

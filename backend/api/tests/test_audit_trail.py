@@ -1,8 +1,9 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 
-from backend.audit import act_as, start_audit_trail
+from backend.audit import AUDIT_LISTENERS, AUDITED_FIELDS, act_as, start_audit_trail
+from backend.create_committee import main as create_committee_main
 from backend.schema import AuditLogEntry, Gate, GateDevice, User
 
 
@@ -146,3 +147,19 @@ def test_missing_side_of_an_entry_is_stored_as_sql_null(
             select(AuditLogEntry.before.is_(None)).where(AuditLogEntry.id == entry_id)
         )
     assert is_sql_null is True
+
+
+def stop_audit_trail() -> None:
+    for audited in AUDITED_FIELDS:
+        for event_name, listener in AUDIT_LISTENERS.items():
+            if event.contains(audited, event_name, listener):
+                event.remove(audited, event_name, listener)
+
+
+def test_committee_created_from_the_command_line_is_logged(migrated_database: Engine):
+    stop_audit_trail()
+    create_committee_main(["chair@example.test", "Chair"], lambda: "committee password")
+    with Session(migrated_database) as database:
+        entry = database.scalars(select(AuditLogEntry)).one()
+    assert (entry.action, entry.entity_type, entry.actor_user_id) == ("create", "users", None)
+    assert entry.after["email"] == "chair@example.test"
