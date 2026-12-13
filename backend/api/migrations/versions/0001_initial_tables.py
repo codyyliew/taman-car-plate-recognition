@@ -118,7 +118,7 @@ def upgrade() -> None:
     sa.Column('matched_vehicle_id', sa.BigInteger(), nullable=True),
     sa.Column('snapshot_key', sa.String(length=255), nullable=True),
     sa.Column('received_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-    sa.CheckConstraint("decision IN ('opened', 'alerted', 'logged')", name=op.f('ck_events_decision')),
+    sa.CheckConstraint("decision IN ('open', 'alert', 'log')", name=op.f('ck_events_decision')),
     sa.CheckConstraint('confidence BETWEEN 0 AND 1', name=op.f('ck_events_confidence')),
     sa.CheckConstraint("match_rule IN ('exact', 'look_alike', 'ambiguous', 'no_match')", name=op.f('ck_events_match_rule')),
     sa.CheckConstraint("plate_normalised ~ '^[A-Z0-9]+$'", name=op.f('ck_events_plate_normalised')),

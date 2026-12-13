@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from backend.schema import Event, Gate, GateDevice, Household, Vehicle
 
 PLATE_RECOGNITION_MATCH_RULES = ["exact", "look_alike", "ambiguous", "no_match"]
+PLATE_RECOGNITION_DECISIONS = ["open", "alert", "log"]
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 TABLES = {
     "households",
@@ -113,6 +114,7 @@ def test_plate_not_in_normalised_form_is_refused(migrated_database: Engine, plat
 def add_event(
     engine: Engine,
     match_rule: str = "exact",
+    decision: str = "alert",
     confidence: float | None = None,
     plate_normalised: str | None = None,
 ) -> None:
@@ -129,7 +131,7 @@ def add_event(
                 gate_id=gate.id,
                 gate_device_id=device.id,
                 occurred_at=datetime.now(UTC),
-                decision="alerted",
+                decision=decision,
                 match_rule=match_rule,
                 confidence=confidence,
                 plate_normalised=plate_normalised,
@@ -143,6 +145,11 @@ def test_every_match_rule_plate_recognition_emits_is_stored(
     migrated_database: Engine, match_rule: str
 ):
     add_event(migrated_database, match_rule)
+
+
+@pytest.mark.parametrize("decision", PLATE_RECOGNITION_DECISIONS)
+def test_every_decision_plate_recognition_emits_is_stored(migrated_database: Engine, decision: str):
+    add_event(migrated_database, decision=decision)
 
 
 @pytest.mark.parametrize("confidence", [0.0, 0.5, 1.0])
