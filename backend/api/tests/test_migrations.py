@@ -1,6 +1,7 @@
 import os
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -12,8 +13,9 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.schema import Household, Vehicle
+from backend.schema import Event, Gate, GateDevice, Household, Vehicle
 
+PLATE_RECOGNITION_MATCH_RULES = ["exact", "look_alike", "ambiguous", "no_match"]
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 TABLES = {
     "households",
@@ -106,3 +108,31 @@ def test_plate_not_in_normalised_form_is_refused(migrated_database: Engine, plat
     with pytest.raises(IntegrityError) as refused:
         add_vehicle(migrated_database, plate="WA 1234 B", plate_normalised=plate_normalised)
     assert isinstance(refused.value.orig, errors.CheckViolation)
+
+
+def add_event(engine: Engine, match_rule: str) -> None:
+    with Session(engine) as session:
+        gate = Gate(name=f"gate {uuid.uuid4().hex}", type="resident")
+        session.add(gate)
+        session.flush()
+        device = GateDevice(gate_id=gate.id, name="gate computer", key_hash=uuid.uuid4().hex)
+        session.add(device)
+        session.flush()
+        session.add(
+            Event(
+                device_event_id=uuid.uuid4(),
+                gate_id=gate.id,
+                gate_device_id=device.id,
+                occurred_at=datetime.now(UTC),
+                decision="alerted",
+                match_rule=match_rule,
+            )
+        )
+        session.commit()
+
+
+@pytest.mark.parametrize("match_rule", PLATE_RECOGNITION_MATCH_RULES)
+def test_every_match_rule_plate_recognition_emits_is_stored(
+    migrated_database: Engine, match_rule: str
+):
+    add_event(migrated_database, match_rule)
