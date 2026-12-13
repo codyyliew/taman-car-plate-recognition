@@ -86,3 +86,11 @@ def test_missing_gates_env_is_refused(service_environment):
     service_environment.delenv("GATES")
     with pytest.raises(ValidationError):
         get_settings()
+
+
+def test_refused_camera_url_does_not_echo_its_credentials(service_environment, three_gates):
+    three_gates[1]["camera"]["url"] = "ftp://admin:camera-secret@camera.test/visitor"
+    set_gates(service_environment, three_gates)
+    with pytest.raises(ValidationError) as refusal:
+        get_settings()
+    assert "camera-secret" not in str(refusal.value)

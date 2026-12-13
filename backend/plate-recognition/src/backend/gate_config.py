@@ -12,7 +12,7 @@ class GateType(StrEnum):
 
 
 class StrictConfigModel(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
 class WebcamSource(StrictConfigModel):
