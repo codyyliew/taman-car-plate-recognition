@@ -1,0 +1,70 @@
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+from fast_alpr import ALPR, ALPRResult
+from fast_alpr.base import OcrResult
+from fast_plate_ocr.inference.hub import OcrModel
+from numpy.typing import NDArray
+from open_image_models.detection.core.base import DetectionResult
+from open_image_models.detection.core.hub import PlateDetectorModel
+
+Frame = NDArray[np.uint8]
+
+
+@dataclass(frozen=True, slots=True)
+class BoundingBox:
+    x1: int
+    y1: int
+    x2: int
+    y2: int
+
+
+@dataclass(frozen=True, slots=True)
+class PlateRead:
+    text: str
+    confidence: float
+    bounding_box: BoundingBox
+
+
+class PlateReader(Protocol):
+    def read(self, frame: Frame) -> list[PlateRead]: ...
+
+
+class PlateRecognizer(Protocol):
+    def predict(self, frame: Frame) -> list[ALPRResult]: ...
+
+
+def weakest_confidence(detection: DetectionResult, ocr: OcrResult) -> float:
+    character_confidences = ocr.confidence if isinstance(ocr.confidence, list) else [ocr.confidence]
+    if not character_confidences:
+        return 0.0
+    return min(detection.confidence, *character_confidences)
+
+
+def to_plate_read(detection: DetectionResult, ocr: OcrResult) -> PlateRead:
+    box = detection.bounding_box
+    return PlateRead(
+        text=ocr.text,
+        confidence=weakest_confidence(detection, ocr),
+        bounding_box=BoundingBox(x1=box.x1, y1=box.y1, x2=box.x2, y2=box.y2),
+    )
+
+
+class FastAlprPlateReader:
+    def __init__(self, recognizer: PlateRecognizer) -> None:
+        self._recognizer = recognizer
+
+    def read(self, frame: Frame) -> list[PlateRead]:
+        return [
+            to_plate_read(result.detection, result.ocr)
+            for result in self._recognizer.predict(frame)
+            if result.ocr is not None and result.ocr.text
+        ]
+
+
+def create_fast_alpr_reader(
+    detector_model: PlateDetectorModel, ocr_model: OcrModel
+) -> FastAlprPlateReader:
+    recognizer = ALPR(detector_model=detector_model, ocr_model=ocr_model, ocr_device="cpu")
+    return FastAlprPlateReader(recognizer)
