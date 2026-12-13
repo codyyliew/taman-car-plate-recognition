@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from backend import auth_routes, users
+from backend import auth_routes, gates, users
 from backend.config import get_settings
 from backend.db import make_engine
 
@@ -51,4 +51,5 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(auth_routes.router)
     app.include_router(users.router)
+    app.include_router(gates.router)
     return app
