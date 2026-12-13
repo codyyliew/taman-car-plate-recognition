@@ -11,6 +11,12 @@ from open_image_models.detection.core.hub import PlateDetectorModel
 
 Frame = NDArray[np.uint8]
 
+BGR_CHANNELS = 3
+
+
+class UnreadableFrameError(ValueError):
+    pass
+
 
 @dataclass(frozen=True, slots=True)
 class BoundingBox:
@@ -47,6 +53,22 @@ def weakest_confidence(detection: DetectionResult, ocr: OcrResult) -> float:
     return min(scores)
 
 
+def is_bgr_image(frame: Frame) -> bool:
+    return (
+        frame.dtype == np.uint8
+        and frame.ndim == 3
+        and frame.shape[2] == BGR_CHANNELS
+        and frame.size > 0
+    )
+
+
+def require_bgr_image(frame: Frame) -> None:
+    if not is_bgr_image(frame):
+        raise UnreadableFrameError(
+            f"frame must be a non-empty uint8 BGR image, got shape {frame.shape} {frame.dtype}"
+        )
+
+
 def to_plate_read(detection: DetectionResult, ocr: OcrResult) -> PlateRead:
     box = detection.bounding_box
     return PlateRead(
@@ -61,6 +83,7 @@ class FastAlprPlateReader:
         self._recognizer = recognizer
 
     def read(self, frame: Frame) -> list[PlateRead]:
+        require_bgr_image(frame)
         return [
             to_plate_read(result.detection, result.ocr)
             for result in self._recognizer.predict(frame)

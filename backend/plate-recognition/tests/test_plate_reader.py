@@ -7,7 +7,13 @@ from fast_alpr.base import OcrResult
 from open_image_models.detection.core.base import BoundingBox as DetectorBox
 from open_image_models.detection.core.base import DetectionResult
 
-from backend.plate_reader import BoundingBox, FastAlprPlateReader, Frame, PlateRead
+from backend.plate_reader import (
+    BoundingBox,
+    FastAlprPlateReader,
+    Frame,
+    PlateRead,
+    UnreadableFrameError,
+)
 
 BLANK_FRAME = np.zeros((480, 640, 3), dtype=np.uint8)
 
@@ -91,3 +97,22 @@ def test_an_invalid_character_score_reads_as_zero_confidence(bad_score):
         result = detected_plate(OcrResult(text="WXY1234", confidence=scores))
 
         assert read_one(result)[0].confidence == 0.0
+
+
+@pytest.mark.parametrize(
+    "unreadable_frame",
+    [
+        np.zeros((480, 640, 4), dtype=np.uint8),
+        np.zeros((480, 640), dtype=np.uint8),
+        np.zeros((0, 0, 3), dtype=np.uint8),
+        np.zeros((480, 640, 3), dtype=np.float32),
+    ],
+    ids=["four_channels", "grayscale", "empty", "float"],
+)
+def test_read_refuses_a_frame_that_is_not_a_bgr_image(unreadable_frame: Frame):
+    recognizer = FakeRecognizer([])
+
+    with pytest.raises(UnreadableFrameError):
+        FastAlprPlateReader(recognizer).read(unreadable_frame)
+
+    assert recognizer.frames_seen == []
