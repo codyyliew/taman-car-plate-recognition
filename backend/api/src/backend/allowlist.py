@@ -49,7 +49,7 @@ def get_allowlist(
         )
     )
     version = version_of(plates)
-    headers = {"ETag": entity_tag_for(version)}
+    headers = {"ETag": entity_tag_for(version), "Cache-Control": "private, no-cache"}
     if is_unchanged(if_none_match, headers["ETag"]):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     allowlist = Allowlist(version=version, plates=plates)

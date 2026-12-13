@@ -100,3 +100,9 @@ def test_missing_or_unknown_device_key_is_rejected(client: TestClient):
     assert device_get(client, "made-up").status_code == 401
     basic = client.get("/device/allowlist", headers={"Authorization": "Basic abc"})
     assert basic.status_code == 401
+
+
+def test_allowlist_is_not_cached_by_shared_caches(client: TestClient, migrated_database: Engine):
+    issued = issue_device_key(client, migrated_database)
+    response = device_get(client, issued.key)
+    assert response.headers["cache-control"] == "private, no-cache"
