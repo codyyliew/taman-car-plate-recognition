@@ -1,0 +1,33 @@
+:root {
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --duration-enter: 250ms;
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  max-width: 40rem;
+  margin: 4rem auto;
+  padding: 0 1.5rem;
+  animation: enter var(--duration-enter) var(--ease-enter) both;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: none;
+    }
+  }
+}

@@ -12,7 +12,7 @@ Invoking this skill is permission to branch and commit per `implement-commits`, 
 ## 1. Pick the sibling
 Copy the closest existing service and change only what differs. Read its `CLAUDE.md`, `Dockerfile`, `pyproject.toml` or `package.json`, and workflow first.
 - Backend that owns data behind an HTTP API: `backend/api`.
-- Long-running worker on the gate computer (camera, model, local state): `backend/gate-agent`.
+- Long-running worker on the gate computer (camera, model, local state): `backend/plate-recognition`.
 - Frontend: `frontend/admin-web`.
 - No sibling exists yet: follow the root `CLAUDE.md` rules and say in the report that there was none.
 

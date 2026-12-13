@@ -1,16 +1,16 @@
 # taman-car-plate-recognition
 
-Plate recognition for a housing area's gates: a registered plate opens the resident gate, anything else alerts the guard. Monorepo: `backend/*` (Python: `api` on FastAPI, `gate-agent` on the gate computer) and `frontend/*` (Next.js `admin-web`, which also serves the guard screen). Commands and run steps are in `README.md`. Each service has its own `CLAUDE.md`; the nearest one wins. `AGENTS.md` links here, so every coding agent reads the same file; agents other than Claude Code also read `.claude/rules/*.md` and find skills in `.claude/skills/` (also at `.agents/skills/`).
+Plate recognition for a housing area's gates: a registered plate opens the resident gate, anything else alerts the guard. Monorepo: `backend/*` (Python: `api` on FastAPI, `plate-recognition` on the gate computer) and `frontend/*` (Next.js `admin-web`, which also serves the guard screen). Commands and run steps are in `README.md`. Each service has its own `CLAUDE.md`; the nearest one wins. `AGENTS.md` links here, so every coding agent reads the same file; agents other than Claude Code also read `.claude/rules/*.md` and find skills in `.claude/skills/` (also at `.agents/skills/`).
 
 ## Architecture
 
-    camera (webcam | RTSP | file) ─> gate-agent: detect + OCR ─> vote per pass ─> decide by gate type ─> actuator (simulated | relay)
-    gate-agent ── pulls registered plates (ETag) ─> api ─> Postgres
-    gate-agent ── event outbox: decisions + snapshots ─> api ─> object storage
+    camera (webcam | RTSP | file) ─> plate-recognition: detect + OCR ─> vote per pass ─> decide by gate type ─> actuator (simulated | relay)
+    plate-recognition ── pulls registered plates (ETag) ─> api ─> Postgres
+    plate-recognition ── event outbox: decisions + snapshots ─> api ─> object storage
     admin-web (committee) ── cookies ─> api           guard screen ── SSE alerts ─> api
 
 - Gates are data: each has a type (`resident`, `visitor`, `exit`) and the type selects its rule. Resident gate opens for a registered plate and alerts otherwise; visitor gate alerts on an unregistered visitor; exit gate only logs.
-- The decision path never calls the network: it reads the gate-agent's local copy of the registered list, so gates keep working offline. Events queue locally and upload when online.
+- The decision path never calls the network: it reads plate-recognition's local copy of the registered list, so gates keep working offline. Events queue locally and upload when online.
 - RFID stays wired in parallel at the resident gate. Nothing here may block or delay RFID.
 - A low-confidence read or an ambiguous look-alike match never opens a gate.
 - The roadmap is GitHub issues: one `epic` issue per epic, its tickets as sub-issues, one milestone per phase.
