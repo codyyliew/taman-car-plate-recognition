@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 from contextlib import suppress
 
@@ -9,7 +10,7 @@ from pydantic import ValidationError
 from backend.camera import Frame, open_camera_source
 from backend.config import get_settings
 from backend.gates import ConfiguredGate, configure_gates
-from backend.main import build_startup_message, run_gates, run_pipeline
+from backend.main import GateStoppedError, build_startup_message, run_gates, run_pipeline
 
 
 def test_startup_message_names_the_api(service_environment):
@@ -78,3 +79,26 @@ def test_every_configured_gate_runs_its_own_pipeline(service_environment):
     run_gates(gates, run=record_gate)
 
     assert sorted(started_gate_ids) == ["exit-main", "resident-main", "visitor-main"]
+
+
+class CameraGoneError(RuntimeError):
+    pass
+
+
+def test_a_gate_that_stops_stops_the_service_and_is_logged(service_environment, caplog):
+    gates = configure_gates(get_settings().gates)
+    keep_running = threading.Event()
+
+    def fail_one_gate(gate: ConfiguredGate) -> None:
+        if gate.config.id == "exit-main":
+            raise CameraGoneError("no frames")
+        keep_running.wait()
+
+    with (
+        caplog.at_level(logging.ERROR, logger="plate-recognition"),
+        pytest.raises(GateStoppedError) as stopped,
+    ):
+        run_gates(gates, run=fail_one_gate)
+
+    assert isinstance(stopped.value.__cause__, CameraGoneError)
+    assert any("exit-main" in record.getMessage() for record in caplog.records)

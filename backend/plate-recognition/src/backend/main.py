@@ -1,4 +1,5 @@
 import logging
+import queue
 import threading
 from collections.abc import Callable, Sequence
 
@@ -29,15 +30,33 @@ def run_gate(gate: ConfiguredGate) -> None:
     run_pipeline(open_camera_source(gate.config.camera), log_frame)
 
 
+class GateStoppedError(RuntimeError):
+    pass
+
+
+GateOutcomes = queue.SimpleQueue[Exception | None]
+
+
+def run_and_report(gate: ConfiguredGate, run: GateRunner, outcomes: GateOutcomes) -> None:
+    try:
+        run(gate)
+    except Exception as error:
+        logger.exception("gate %s stopped", gate.config.id)
+        outcomes.put(error)
+        return
+    outcomes.put(None)
+
+
 def run_gates(gates: Sequence[ConfiguredGate], run: GateRunner = run_gate) -> None:
-    threads = [
-        threading.Thread(target=run, args=(gate,), name=gate.config.id, daemon=True)
-        for gate in gates
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    outcomes: GateOutcomes = queue.SimpleQueue()
+    for gate in gates:
+        threading.Thread(
+            target=run_and_report, args=(gate, run, outcomes), name=gate.config.id, daemon=True
+        ).start()
+    for _ in gates:
+        error = outcomes.get()
+        if error is not None:
+            raise GateStoppedError("a gate stopped; restart the service") from error
 
 
 def main() -> None:
