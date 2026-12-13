@@ -1,7 +1,8 @@
 import logging
-from typing import Literal
+from typing import Annotated, Literal
 
 import pytest
+from pydantic import Field
 
 from backend.config import get_settings
 from backend.gate_actuators import (
@@ -11,7 +12,7 @@ from backend.gate_actuators import (
     UnknownActuatorKindError,
     create_actuator,
 )
-from backend.gate_config import GateConfig, StrictConfigModel
+from backend.gate_config import GateConfig, SimulatedActuator, StrictConfigModel
 from backend.gates import configure_gates
 
 
@@ -28,8 +29,12 @@ class RecordingRelay:
         self.pulses_ms.append(pulse_ms)
 
 
-def with_relay_actuator(gate: GateConfig) -> GateConfig:
-    return gate.model_copy(update={"actuator": RelayActuatorConfig(kind="relay")})
+class GateConfigWithRelay(GateConfig):
+    actuator: Annotated[SimulatedActuator | RelayActuatorConfig, Field(discriminator="kind")]
+
+
+def relay_gate_config(three_gates: list[dict[str, object]]) -> GateConfigWithRelay:
+    return GateConfigWithRelay.model_validate({**three_gates[0], "actuator": {"kind": "relay"}})
 
 
 def test_every_configured_gate_gets_a_simulated_actuator(service_environment):
@@ -63,19 +68,17 @@ def test_simulated_actuator_refuses_a_pulse_that_is_not_positive(pulse_ms, caplo
     assert caplog.messages == []
 
 
-def test_swapping_the_actuator_is_a_config_change(service_environment):
-    resident = with_relay_actuator(get_settings().gates[0])
+def test_swapping_the_actuator_is_a_config_change(three_gates):
     factories = {**ACTUATOR_FACTORIES, "relay": lambda gate: RecordingRelay(gate.id)}
 
-    actuator = create_actuator(resident, factories)
+    [resident] = configure_gates([relay_gate_config(three_gates)], actuator_factories=factories)
+    actuator = resident.actuator
     actuator.open(pulse_ms=500)
 
     assert isinstance(actuator, RecordingRelay)
     assert actuator.pulses_ms == [500]
 
 
-def test_an_actuator_kind_without_a_registered_factory_is_refused(service_environment):
-    resident = with_relay_actuator(get_settings().gates[0])
-
+def test_an_actuator_kind_without_a_registered_factory_is_refused(three_gates):
     with pytest.raises(UnknownActuatorKindError, match="relay"):
-        create_actuator(resident)
+        create_actuator(relay_gate_config(three_gates))
