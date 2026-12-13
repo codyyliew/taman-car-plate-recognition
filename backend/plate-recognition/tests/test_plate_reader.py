@@ -1,4 +1,7 @@
+import math
+
 import numpy as np
+import pytest
 from fast_alpr import ALPRResult
 from fast_alpr.base import OcrResult
 from open_image_models.detection.core.base import BoundingBox as DetectorBox
@@ -80,3 +83,11 @@ def test_every_plate_in_the_frame_is_read_from_that_frame():
     assert [read.text for read in reads] == ["WXY1234", "JKL88"]
     assert len(recognizer.frames_seen) == 1
     assert recognizer.frames_seen[0] is BLANK_FRAME
+
+
+@pytest.mark.parametrize("bad_score", [math.nan, math.inf, -0.1, 1.5])
+def test_an_invalid_character_score_reads_as_zero_confidence(bad_score):
+    for scores in ([bad_score, 0.99], [0.99, bad_score]):
+        result = detected_plate(OcrResult(text="WXY1234", confidence=scores))
+
+        assert read_one(result)[0].confidence == 0.0

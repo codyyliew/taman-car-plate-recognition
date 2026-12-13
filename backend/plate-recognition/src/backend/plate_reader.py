@@ -35,11 +35,16 @@ class PlateRecognizer(Protocol):
     def predict(self, frame: Frame) -> list[ALPRResult]: ...
 
 
+def is_probability(score: float) -> bool:
+    return 0.0 <= score <= 1.0
+
+
 def weakest_confidence(detection: DetectionResult, ocr: OcrResult) -> float:
     character_confidences = ocr.confidence if isinstance(ocr.confidence, list) else [ocr.confidence]
-    if not character_confidences:
+    scores = [detection.confidence, *character_confidences]
+    if not character_confidences or not all(is_probability(score) for score in scores):
         return 0.0
-    return min(detection.confidence, *character_confidences)
+    return min(scores)
 
 
 def to_plate_read(detection: DetectionResult, ocr: OcrResult) -> PlateRead:
