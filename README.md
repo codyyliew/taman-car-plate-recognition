@@ -12,17 +12,16 @@ Plate recognition for a housing area's gates. How it works: `CLAUDE.md`. Roadmap
 
 ## Run
 
-Needs Docker, [uv](https://docs.astral.sh/uv/) and pnpm (`corepack enable`).
+Needs Docker, [uv](https://docs.astral.sh/uv/), pnpm (`corepack enable`) and `make`.
 
-    cp .env.example .env              # set the passwords
-    git config core.hooksPath .githooks
-    docker compose up -d --build
-    curl http://localhost:8000/healthz
+    make                # creates .env with generated passwords, builds, starts, waits for the api
+    make recognition    # plate recognition on the host (it needs the camera), using GATES from .env
+    make down
+    make logs
+    make ps
+    make hooks          # once per clone: commit-msg and pre-push hooks
 
-Plate recognition, on the host so it can reach the camera:
-
-    cd backend/plate-recognition
-    API_URL=http://localhost:8000 DEVICE_KEY=<key> uv run python -m backend.main
+`GATES` in `.env` is a JSON list of gates (id, name, type `resident|visitor|exit`, camera, actuator); `.env.example` has a three-gate example. Database passwords are only read when the Postgres volume is first created: changing `API_DB_PASSWORD` later needs the volume recreated.
 
 ## Checks
 
