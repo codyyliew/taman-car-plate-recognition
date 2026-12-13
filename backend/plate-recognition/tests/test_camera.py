@@ -94,7 +94,7 @@ def test_reconnect_log_hides_stream_credentials(caplog):
         take(source.frames(), 1)
 
     logged = " ".join(record.getMessage() for record in caplog.records)
-    assert "cam.local/live" in logged
+    assert "rtsp://cam.local" in logged
     assert "hunter2" not in logged
     assert "token" not in logged
 
@@ -114,10 +114,26 @@ def test_reconnect_log_hides_credentials_with_url_delimiters(caplog, url):
         take(source.frames(), 1)
 
     logged = " ".join(record.getMessage() for record in caplog.records)
-    assert "rtsp://cam.local/live" in logged
+    assert "rtsp://cam.local" in logged
     assert "admin" not in logged
     assert "hunter" not in logged
     assert "%2F" not in logged
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["rtsp://cam.local:554/stream/SECRETTOKEN", "rtsp://cam.local:554/live;user=admin:SECRETTOKEN"],
+)
+def test_reconnect_log_names_only_the_stream_host(caplog, url):
+    factory = FakeCaptureFactory([[], [make_frame(1)]])
+    source = open_camera_source(stream(url), factory, sleep=lambda _: None)
+
+    with caplog.at_level(logging.INFO, logger="plate-recognition.camera"):
+        take(source.frames(), 1)
+
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "rtsp://cam.local:554" in logged
+    assert "SECRETTOKEN" not in logged
 
 
 @pytest.mark.parametrize(

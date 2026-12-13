@@ -51,7 +51,7 @@ def describe_location(location: int | str) -> str:
         return f"webcam {location}"
     parts = urlsplit(location)
     host = parts.netloc.rpartition("@")[2]
-    return f"{parts.scheme}://{host}{parts.path}"
+    return f"{parts.scheme}://{host}"
 
 
 class FileSource:
