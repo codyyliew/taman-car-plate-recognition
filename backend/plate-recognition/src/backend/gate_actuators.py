@@ -31,10 +31,9 @@ def require_positive_pulse(pulse_ms: int) -> int:
 class SimulatedGateActuator:
     def __init__(self, gate_id: str) -> None:
         self.gate_id = gate_id
-        self.pulses_ms: list[int] = []
 
     def open(self, pulse_ms: int) -> None:
-        self.pulses_ms.append(require_positive_pulse(pulse_ms))
+        require_positive_pulse(pulse_ms)
         logger.info("gate %s OPEN for %d ms (simulated), then CLOSED", self.gate_id, pulse_ms)
 
 

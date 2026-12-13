@@ -48,17 +48,17 @@ def test_simulated_actuator_logs_the_gate_opening(caplog):
     with caplog.at_level(logging.INFO, logger="plate-recognition.actuator"):
         actuator.open(pulse_ms=800)
 
-    assert actuator.pulses_ms == [800]
     assert caplog.messages == ["gate resident-main OPEN for 800 ms (simulated), then CLOSED"]
 
 
 @pytest.mark.parametrize("pulse_ms", [0, -1])
-def test_simulated_actuator_refuses_a_pulse_that_is_not_positive(pulse_ms):
+def test_simulated_actuator_refuses_a_pulse_that_is_not_positive(pulse_ms, caplog):
     actuator = SimulatedGateActuator("resident-main")
 
-    with pytest.raises(InvalidPulseError):
-        actuator.open(pulse_ms)
-    assert actuator.pulses_ms == []
+    with caplog.at_level(logging.INFO, logger="plate-recognition.actuator"):
+        with pytest.raises(InvalidPulseError):
+            actuator.open(pulse_ms)
+    assert caplog.messages == []
 
 
 def test_swapping_the_actuator_is_a_config_change(service_environment):
