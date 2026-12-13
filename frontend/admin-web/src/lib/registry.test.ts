@@ -44,6 +44,9 @@ describe("registry api", () => {
     expect(calls[0].init.body).toBe('{"unit":"A-1","contact_name":"Aminah","contact_phone":null}');
   });
 
+});
+
+describe("registry api changes", () => {
   it("deactivates a plate by replacing it with is_active false", async () => {
     const { client, calls } = clientAnswering({ "/vehicles/9": { status: 200, body: { ...VEHICLE, is_active: false } } });
     const saved = await saveVehicle(client, { householdId: 3, plate: "WXY 1234", isActive: false }, 9);
