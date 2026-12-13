@@ -1,5 +1,6 @@
-import { SectionPlaceholder } from "@/components/section-placeholder";
+import { HouseholdRegistry } from "@/components/registry/household-registry";
+import "./registry.css";
 
 export default function HouseholdsPage() {
-  return <SectionPlaceholder title="Households" summary="Households and their registered plates will be managed here." />;
+  return <HouseholdRegistry />;
 }

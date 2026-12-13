@@ -21,6 +21,7 @@ export class ApiError extends Error {
 export type ApiRequest = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
+  csvBody?: string;
 };
 
 export type ApiClient = {
@@ -34,14 +35,20 @@ export type ApiClientOptions = {
   onSessionExpired: () => void;
 };
 
+type EncodedBody = { headers?: Record<string, string>; body?: string };
+
+function encodeBody(apiRequest: ApiRequest): EncodedBody {
+  if (apiRequest.csvBody !== undefined) {
+    return { headers: { "content-type": "text/csv; charset=utf-8" }, body: apiRequest.csvBody };
+  }
+  if (apiRequest.body !== undefined) {
+    return { headers: { "content-type": "application/json" }, body: JSON.stringify(apiRequest.body) };
+  }
+  return {};
+}
+
 function buildRequestInit(apiRequest: ApiRequest): RequestInit {
-  const hasBody = apiRequest.body !== undefined;
-  return {
-    method: apiRequest.method ?? "GET",
-    credentials: "include",
-    headers: hasBody ? { "content-type": "application/json" } : undefined,
-    body: hasBody ? JSON.stringify(apiRequest.body) : undefined,
-  };
+  return { method: apiRequest.method ?? "GET", credentials: "include", ...encodeBody(apiRequest) };
 }
 
 async function readErrorMessage(response: Response): Promise<string> {
