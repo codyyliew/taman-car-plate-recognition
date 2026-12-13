@@ -1,50 +1,20 @@
 import json
 import re
 import threading
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sign_in import PASSWORD, add_user, login, signed_in_as
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from backend import auth_routes
-from backend.api import create_app
-from backend.auth import hash_password
 from backend.create_committee import main as create_committee_main
 from backend.schema import User, UserSession
 
 PUBLIC_ROUTES = {("GET", "/healthz"), ("POST", "/auth/login"), ("POST", "/auth/accept-invite")}
 GUARD_ROUTES = {("GET", "/auth/me"), ("POST", "/auth/logout")}
-PASSWORD = "correct horse battery"
-
-
-@pytest.fixture
-def client(migrated_database: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
-    with TestClient(create_app()) as test_client:
-        yield test_client
-
-
-def add_user(engine: Engine, email: str, role: str) -> int:
-    with Session(engine) as database:
-        user = User(
-            email=email, display_name=email, role=role, password_hash=hash_password(PASSWORD)
-        )
-        database.add(user)
-        database.commit()
-        return user.id
-
-
-def login(client: TestClient, email: str, password: str = PASSWORD) -> int:
-    return client.post("/auth/login", json={"email": email, "password": password}).status_code
-
-
-def signed_in_as(client: TestClient, engine: Engine, role: str) -> TestClient:
-    add_user(engine, f"{role}@example.test", role)
-    assert login(client, f"{role}@example.test") == 200
-    return client
 
 
 def every_route(client: TestClient) -> list[tuple[str, str]]:

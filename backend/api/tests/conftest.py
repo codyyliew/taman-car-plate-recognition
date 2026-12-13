@@ -6,8 +6,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.engine import URL
+
+from backend.api import create_app
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -45,3 +48,10 @@ def empty_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
 def migrated_database(empty_database: Engine) -> Engine:
     command.upgrade(Config(ALEMBIC_INI), "head")
     return empty_database
+
+
+@pytest.fixture
+def client(migrated_database: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
+    with TestClient(create_app()) as test_client:
+        yield test_client
