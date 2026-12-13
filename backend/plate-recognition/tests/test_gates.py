@@ -63,8 +63,8 @@ def test_service_starts_all_configured_gates_without_logging_camera_secrets(
     with caplog.at_level(logging.INFO, logger="plate-recognition"):
         main()
     assert [message for message in caplog.messages if message.startswith("gate ")] == [
-        "gate resident-main (Resident gate): resident rule",
-        "gate visitor-main (Visitor gate): visitor rule",
-        "gate exit-main (Exit gate): exit rule",
+        "gate resident-main (Resident gate): resident rule, simulated actuator",
+        "gate visitor-main (Visitor gate): visitor rule, simulated actuator",
+        "gate exit-main (Exit gate): exit rule, simulated actuator",
     ]
     assert "camera-secret" not in caplog.text
