@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from backend.accounts import Account, Email, InviteToken, Password, StorableText
 from backend.auth import (
@@ -60,15 +60,17 @@ def me(user: SignedInUser) -> Account:
 
 @router.post("/accept-invite", status_code=status.HTTP_204_NO_CONTENT)
 def accept_invite(invite: AcceptInviteRequest, database: DatabaseSession) -> None:
-    user = database.scalar(
-        select(User)
+    accepted = database.execute(
+        update(User)
         .where(User.invite_token_hash == hash_token(invite.token))
         .where(User.invite_expires_at > datetime.now(UTC))
         .where(User.disabled_at.is_(None))
+        .values(
+            password_hash=hash_password(invite.password),
+            invite_token_hash=None,
+            invite_expires_at=None,
+        )
     )
-    if user is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invite is invalid or expired")
-    user.password_hash = hash_password(invite.password)
-    user.invite_token_hash = None
-    user.invite_expires_at = None
     database.commit()
+    if accepted.rowcount != 1:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invite is invalid or expired")

@@ -1,5 +1,6 @@
 import json
 import re
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
@@ -235,3 +236,36 @@ def test_login_with_unstorable_email_is_refused_not_crashed(client: TestClient, 
 def test_accept_invite_with_unstorable_input_is_refused_not_crashed(client: TestClient, text: str):
     for body in ({"token": text, "password": PASSWORD}, {"token": "abc", "password": text}):
         assert post_escaped_json(client, "/auth/accept-invite", body) == 422
+
+
+def post_concurrently(client: TestClient, path: str, bodies: list[dict[str, str]]) -> list[int]:
+    statuses: list[int] = []
+
+    def post(body: dict[str, str]) -> None:
+        worker = TestClient(client.app, raise_server_exceptions=False)
+        worker.cookies.update(client.cookies)
+        statuses.append(worker.post(path, json=body).status_code)
+
+    threads = [threading.Thread(target=post, args=(body,)) for body in bodies]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return sorted(statuses)
+
+
+def test_concurrent_invites_for_one_email_create_one_user(
+    client: TestClient, migrated_database: Engine
+):
+    committee = signed_in_as(client, migrated_database, "committee")
+    body = {"email": "race@example.test", "display_name": "Race", "role": "guard"}
+    assert post_concurrently(committee, "/users", [body] * 6) == [201] + [409] * 5
+
+
+def test_invite_token_is_accepted_once_under_concurrency(
+    client: TestClient, migrated_database: Engine
+):
+    committee = signed_in_as(client, migrated_database, "committee")
+    token = invite(committee, "once@example.test")
+    bodies = [{"token": token, "password": f"{PASSWORD} {attempt}"} for attempt in range(4)]
+    assert post_concurrently(client, "/auth/accept-invite", bodies) == [204] + [400] * 3

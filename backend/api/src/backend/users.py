@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from backend.accounts import Account, Email, UserRole
 from backend.auth import DatabaseSession, hash_token, new_token, require_committee
@@ -32,8 +32,6 @@ def invite_url_for(token: str) -> str:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def invite_user(invite: InviteRequest, database: DatabaseSession) -> Invite:
-    if database.scalar(select(User.id).where(User.email == invite.email)) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "a user with this email already exists")
     token = new_token()
     user = User(
         email=invite.email,
@@ -43,7 +41,12 @@ def invite_user(invite: InviteRequest, database: DatabaseSession) -> Invite:
         invite_expires_at=datetime.now(UTC) + INVITE_LIFETIME,
     )
     database.add(user)
-    database.commit()
+    try:
+        database.commit()
+    except IntegrityError as duplicate:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "a user with this email already exists"
+        ) from duplicate
     return Invite(
         user=Account.model_validate(user),
         invite_url=invite_url_for(token),
