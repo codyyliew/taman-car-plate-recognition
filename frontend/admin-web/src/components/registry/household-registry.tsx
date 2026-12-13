@@ -28,10 +28,10 @@ export function HouseholdRegistry() {
       <div className="registry-header">
         <h1>Households</h1>
         <div className="registry-actions">
-          <button className="button button-primary" type="button" onClick={() => panel.open("add-household")} disabled={panel.openPanel !== null}>
+          <button className="button button-primary" type="button" onClick={() => panel.open("add-household")}>
             Add household
           </button>
-          <button className="button" type="button" onClick={() => panel.open("import")} disabled={panel.openPanel !== null}>
+          <button className="button" type="button" onClick={() => panel.open("import")}>
             Import CSV
           </button>
         </div>

@@ -49,6 +49,10 @@
   animation: enter var(--duration-enter) var(--ease-enter) both;
 }
 
+.registry-panel .registry-form {
+  animation: none;
+}
+
 .registry-field,
 .registry-search {
   display: grid;
@@ -82,14 +86,16 @@
   justify-items: start;
   gap: 0.75rem;
   padding: 2rem 0;
-  animation: enter var(--duration-enter) var(--ease-enter) both;
+}
+
+.registry-message.is-first-view {
+  animation: fade-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .registry-results {
   display: grid;
   gap: 0.75rem;
   justify-items: start;
-  animation: fade-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .household-list {
@@ -113,6 +119,10 @@
 .household-list.is-entering .household-row {
   animation: enter var(--duration-enter) var(--ease-enter) both;
   animation-delay: calc(var(--i, 0) * 15ms);
+}
+
+.household-row > .button {
+  justify-self: start;
 }
 
 .household-summary {

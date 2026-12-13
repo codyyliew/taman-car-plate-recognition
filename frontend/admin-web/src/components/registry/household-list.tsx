@@ -36,7 +36,7 @@ export function HouseholdList({ view, afterChange, onRetry, onShowMore }: Househ
     return <ListError message={view.message} onRetry={onRetry} />;
   }
   if (view.kind === "empty") {
-    return <p className="registry-message">No households yet. Add a household or import a CSV file.</p>;
+    return <p className="registry-message is-first-view">No households yet. Add a household or import a CSV file.</p>;
   }
   if (view.kind === "no-matches") {
     return <p className="registry-message">No unit or plate matches “{view.query}”.</p>;
@@ -74,7 +74,7 @@ function ListSkeleton() {
 
 function ListError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="registry-message">
+    <div className="registry-message is-first-view">
       <p className="notice notice-error" role="alert">
         Could not load households. {message}
       </p>
