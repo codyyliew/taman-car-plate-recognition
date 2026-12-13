@@ -8,9 +8,11 @@ from urllib.parse import urlsplit
 import cv2
 from cv2.typing import MatLike as Frame
 
+from backend.gate_config import CameraSource as CameraConfig
+from backend.gate_config import StreamSource, VideoFileSource, WebcamSource
+
 logger = logging.getLogger("plate-recognition.camera")
 
-STREAM_SCHEMES = ("rtsp://", "rtsps://", "http://", "https://")
 RECONNECT_DELAY_SECONDS = 2.0
 
 
@@ -88,16 +90,17 @@ class LiveSource:
             self._sleep(RECONNECT_DELAY_SECONDS)
 
 
+def live_location(config: WebcamSource | StreamSource) -> int | str:
+    if isinstance(config, WebcamSource):
+        return config.device_index
+    return str(config.url)
+
+
 def open_camera_source(
-    camera_source: str,
+    config: CameraConfig,
     open_capture: CaptureFactory = cv2.VideoCapture,
     sleep: Sleep = time.sleep,
 ) -> CameraSource:
-    location = camera_source.strip()
-    if not location:
-        raise ValueError("CAMERA_SOURCE is empty")
-    if location.isdigit():
-        return LiveSource(int(location), open_capture, sleep)
-    if location.lower().startswith(STREAM_SCHEMES):
-        return LiveSource(location, open_capture, sleep)
-    return FileSource(Path(location), open_capture)
+    if isinstance(config, VideoFileSource):
+        return FileSource(config.path, open_capture)
+    return LiveSource(live_location(config), open_capture, sleep)

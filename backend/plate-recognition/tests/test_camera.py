@@ -8,6 +8,7 @@ import pytest
 from fakes import FRAME_SIZE, FakeCaptureFactory, make_frame
 
 from backend.camera import CameraUnavailableError, Frame, open_camera_source
+from backend.gate_config import StreamSource, VideoFileSource, WebcamSource
 
 
 def write_video(path: Path, frame_count: int) -> None:
@@ -17,22 +18,30 @@ def write_video(path: Path, frame_count: int) -> None:
     writer.release()
 
 
+def stream(url: str) -> StreamSource:
+    return StreamSource(kind="stream", url=url)
+
+
+def video_file(path: Path) -> VideoFileSource:
+    return VideoFileSource(kind="file", path=path)
+
+
 def take(frames: Iterator[Frame], count: int) -> list[Frame]:
     return list(islice(frames, count))
 
 
 @pytest.mark.parametrize(
-    ("camera_source", "expected_location"),
+    ("camera", "expected_location"),
     [
-        ("0", 0),
-        ("2", 2),
-        ("rtsp://cam.local:554/live", "rtsp://cam.local:554/live"),
-        ("http://192.168.1.5:8080/video", "http://192.168.1.5:8080/video"),
+        (WebcamSource(kind="webcam", device_index=0), 0),
+        (WebcamSource(kind="webcam", device_index=2), 2),
+        (stream("rtsp://cam.local:554/live"), "rtsp://cam.local:554/live"),
+        (stream("http://192.168.1.5:8080/video"), "http://192.168.1.5:8080/video"),
     ],
 )
-def test_live_sources_open_the_configured_camera(camera_source, expected_location):
+def test_live_sources_open_the_configured_camera(camera, expected_location):
     factory = FakeCaptureFactory([[make_frame(1), make_frame(2)]])
-    source = open_camera_source(camera_source, factory, sleep=lambda _: None)
+    source = open_camera_source(camera, factory, sleep=lambda _: None)
 
     frames = take(source.frames(), 2)
 
@@ -44,28 +53,23 @@ def test_video_file_source_reads_every_frame_then_ends(tmp_path):
     video_path = tmp_path / "gate.avi"
     write_video(video_path, frame_count=4)
 
-    frames = list(open_camera_source(str(video_path)).frames())
+    frames = list(open_camera_source(video_file(video_path)).frames())
 
     assert len(frames) == 4
     assert frames[0].shape[:2] == (FRAME_SIZE[1], FRAME_SIZE[0])
 
 
 def test_unreadable_video_file_raises(tmp_path):
-    source = open_camera_source(str(tmp_path / "missing.avi"))
+    source = open_camera_source(video_file(tmp_path / "missing.avi"))
 
     with pytest.raises(CameraUnavailableError):
         list(source.frames())
 
 
-def test_empty_camera_source_is_refused():
-    with pytest.raises(ValueError):
-        open_camera_source("  ")
-
-
 def test_stream_drop_reconnects_and_logs(caplog):
     factory = FakeCaptureFactory([[make_frame(1)], [], [make_frame(2)]])
     sleeps: list[float] = []
-    source = open_camera_source("rtsp://cam.local/live", factory, sleep=sleeps.append)
+    source = open_camera_source(stream("rtsp://cam.local/live"), factory, sleep=sleeps.append)
 
     with caplog.at_level(logging.INFO, logger="plate-recognition.camera"):
         frames = take(source.frames(), 2)
@@ -82,7 +86,7 @@ def test_stream_drop_reconnects_and_logs(caplog):
 def test_reconnect_log_hides_stream_credentials(caplog):
     factory = FakeCaptureFactory([[], [make_frame(1)]])
     source = open_camera_source(
-        "rtsp://admin:hunter2@cam.local/live?token=abc", factory, sleep=lambda _: None
+        stream("rtsp://admin:hunter2@cam.local/live?token=abc"), factory, sleep=lambda _: None
     )
 
     with caplog.at_level(logging.INFO, logger="plate-recognition.camera"):

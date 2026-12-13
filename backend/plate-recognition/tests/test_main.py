@@ -1,3 +1,5 @@
+import json
+import threading
 from contextlib import suppress
 
 import pytest
@@ -6,28 +8,25 @@ from pydantic import ValidationError
 
 from backend.camera import Frame, open_camera_source
 from backend.config import get_settings
-from backend.main import build_startup_message, run_pipeline
+from backend.gates import ConfiguredGate, configure_gates
+from backend.main import build_startup_message, run_gates, run_pipeline
 
 
-def test_startup_message_names_the_api(monkeypatch):
-    monkeypatch.setenv("API_URL", "http://api.test:8000")
-    monkeypatch.setenv("DEVICE_KEY", "test-key")
+def test_startup_message_names_the_api(service_environment):
     assert (
         build_startup_message(get_settings())
         == "plate-recognition ready, api http://api.test:8000/"
     )
 
 
-def test_settings_refuse_a_missing_device_key(monkeypatch):
-    monkeypatch.setenv("API_URL", "http://api.test:8000")
-    monkeypatch.delenv("DEVICE_KEY", raising=False)
+def test_settings_refuse_a_missing_device_key(service_environment):
+    service_environment.delenv("DEVICE_KEY")
     with pytest.raises(ValidationError):
         get_settings()
 
 
-def test_startup_message_never_contains_the_device_key(monkeypatch):
-    monkeypatch.setenv("API_URL", "http://api.test:8000")
-    monkeypatch.setenv("DEVICE_KEY", "secret-key")
+def test_startup_message_never_contains_the_device_key(service_environment):
+    service_environment.setenv("DEVICE_KEY", "secret-key")
     assert "secret-key" not in build_startup_message(get_settings())
 
 
@@ -40,21 +39,24 @@ def stop_on_reconnect(_seconds: float) -> None:
 
 
 @pytest.mark.parametrize(
-    ("camera_source", "expected_location"),
+    ("camera", "expected_location"),
     [
-        ("1", 1),
-        ("http://phone.local:8080/video", "http://phone.local:8080/video"),
-        ("/videos/gate.mp4", "/videos/gate.mp4"),
+        ({"kind": "webcam", "device_index": 1}, 1),
+        (
+            {"kind": "stream", "url": "http://phone.local:8080/video"},
+            "http://phone.local:8080/video",
+        ),
+        ({"kind": "file", "path": "/videos/gate.mp4"}, "/videos/gate.mp4"),
     ],
 )
 def test_pipeline_runs_on_every_source_type_chosen_by_config(
-    monkeypatch, camera_source, expected_location
+    service_environment, three_gates, camera, expected_location
 ):
-    monkeypatch.setenv("API_URL", "http://api.test:8000")
-    monkeypatch.setenv("DEVICE_KEY", "test-key")
-    monkeypatch.setenv("CAMERA_SOURCE", camera_source)
+    three_gates[0]["camera"] = camera
+    service_environment.setenv("GATES", json.dumps(three_gates))
     factory = FakeCaptureFactory([[make_frame(1), make_frame(2)]])
-    source = open_camera_source(get_settings().camera_source, factory, stop_on_reconnect)
+    gate_camera = get_settings().gates[0].camera
+    source = open_camera_source(gate_camera, factory, stop_on_reconnect)
     handled_frames: list[Frame] = []
 
     with suppress(StreamStoppedError):
@@ -64,8 +66,15 @@ def test_pipeline_runs_on_every_source_type_chosen_by_config(
     assert [int(frame[0, 0, 0]) for frame in handled_frames] == [1, 2]
 
 
-def test_camera_source_defaults_to_the_first_webcam(monkeypatch):
-    monkeypatch.setenv("API_URL", "http://api.test:8000")
-    monkeypatch.setenv("DEVICE_KEY", "test-key")
-    monkeypatch.delenv("CAMERA_SOURCE", raising=False)
-    assert get_settings().camera_source == "0"
+def test_every_configured_gate_runs_its_own_pipeline(service_environment):
+    gates = configure_gates(get_settings().gates)
+    started_gate_ids: list[str] = []
+    lock = threading.Lock()
+
+    def record_gate(gate: ConfiguredGate) -> None:
+        with lock:
+            started_gate_ids.append(gate.config.id)
+
+    run_gates(gates, run=record_gate)
+
+    assert sorted(started_gate_ids) == ["exit-main", "resident-main", "visitor-main"]
