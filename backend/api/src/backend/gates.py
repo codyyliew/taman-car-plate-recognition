@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.accounts import StorableText
 from backend.auth import DatabaseSession, require_committee
+from backend.registry_fields import DatabaseId
 from backend.schema import Gate
 
 GateType = Literal["resident", "visitor", "exit"]
@@ -63,12 +64,12 @@ def list_gates(database: DatabaseSession) -> list[GateView]:
 
 
 @router.get("/{gate_id}")
-def get_gate(gate_id: int, database: DatabaseSession) -> GateView:
+def get_gate(gate_id: DatabaseId, database: DatabaseSession) -> GateView:
     return GateView.model_validate(find_gate(database, gate_id))
 
 
 @router.put("/{gate_id}")
-def replace_gate(gate_id: int, request: GateRequest, database: DatabaseSession) -> GateView:
+def replace_gate(gate_id: DatabaseId, request: GateRequest, database: DatabaseSession) -> GateView:
     gate = find_gate(database, gate_id)
     gate.name = request.name
     gate.type = request.type
@@ -77,6 +78,6 @@ def replace_gate(gate_id: int, request: GateRequest, database: DatabaseSession) 
 
 
 @router.delete("/{gate_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_gate(gate_id: int, database: DatabaseSession) -> None:
+def delete_gate(gate_id: DatabaseId, database: DatabaseSession) -> None:
     database.delete(find_gate(database, gate_id))
     commit_gate_change(database, "gate still has devices or events")

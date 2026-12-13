@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from backend.accounts import StorableText
 from backend.auth import DatabaseSession, hash_token, new_token, require_committee
 from backend.gates import find_gate
+from backend.registry_fields import DatabaseId
 from backend.schema import GateDevice
 
 DeviceName = Annotated[
@@ -19,7 +20,7 @@ router = APIRouter(prefix="/gate-devices", dependencies=[Depends(require_committ
 
 
 class GateDeviceRequest(BaseModel):
-    gate_id: int
+    gate_id: DatabaseId
     name: DeviceName
 
 
@@ -62,7 +63,7 @@ def list_devices(database: DatabaseSession) -> list[GateDeviceView]:
 
 
 @router.post("/{device_id}/rotate")
-def rotate_device_key(device_id: int, database: DatabaseSession) -> IssuedDeviceKey:
+def rotate_device_key(device_id: DatabaseId, database: DatabaseSession) -> IssuedDeviceKey:
     key = new_token()
     rotated = database.scalar(
         update(GateDevice)
@@ -79,7 +80,7 @@ def rotate_device_key(device_id: int, database: DatabaseSession) -> IssuedDevice
 
 
 @router.post("/{device_id}/revoke")
-def revoke_device(device_id: int, database: DatabaseSession) -> GateDeviceView:
+def revoke_device(device_id: DatabaseId, database: DatabaseSession) -> GateDeviceView:
     database.execute(
         update(GateDevice)
         .where(GateDevice.id == device_id)

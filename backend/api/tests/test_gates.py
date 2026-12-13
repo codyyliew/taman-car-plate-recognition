@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from sign_in import signed_in_as
 from sqlalchemy import Engine
@@ -68,3 +69,20 @@ def test_gate_with_a_device_cannot_be_deleted(client: TestClient, migrated_datab
         database.commit()
     assert committee.delete(f"/gates/{gate['id']}").status_code == 409
     assert committee.get(f"/gates/{gate['id']}").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", f"/gates/{2**63}", None),
+        ("PUT", f"/gates/{2**63}", {"name": "Main", "type": "resident"}),
+        ("DELETE", f"/gates/{2**63}", None),
+        ("POST", "/gate-devices", {"gate_id": 2**63, "name": "Laptop"}),
+        ("POST", f"/gate-devices/{2**63}/rotate", None),
+        ("POST", f"/gate-devices/{2**63}/revoke", None),
+    ],
+)
+def test_out_of_range_id_is_refused_not_crashed(
+    committee_client: TestClient, method: str, path: str, body: dict[str, object] | None
+):
+    assert committee_client.request(method, path, json=body).status_code == 422
