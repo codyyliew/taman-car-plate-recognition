@@ -1,10 +1,14 @@
+import json
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend import auth_routes, users
 from backend.config import get_settings
 from backend.db import make_engine
 
@@ -26,6 +30,14 @@ def healthz(request: Request) -> dict[str, str]:
     return {"status": "ok"}
 
 
+async def refuse_invalid_request(request: Request, error: RequestValidationError) -> Response:
+    return Response(
+        json.dumps({"detail": jsonable_encoder(error.errors())}),
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        media_type="application/json",
+    )
+
+
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(
@@ -35,5 +47,8 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["content-type"],
     )
+    app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.include_router(router)
+    app.include_router(auth_routes.router)
+    app.include_router(users.router)
     return app
