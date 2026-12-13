@@ -24,6 +24,8 @@ Plate recognition, on the host so it can reach the camera:
     cd backend/plate-recognition
     API_URL=http://localhost:8000 DEVICE_KEY=<key> uv run python -m backend.main
 
+`PLATE_DETECTOR_MODEL` and `PLATE_OCR_MODEL` pick the plate models. They download (about 11 MB) to `~/.cache/open-image-models` and `~/.cache/fast-plate-ocr` on first use, so run once online before a gate computer goes offline.
+
 ## Checks
 
 Per service, as CI and `.claude/skills/agent-work/SKILL.md` run them:
