@@ -16,7 +16,18 @@ describe("safeReturnPath", () => {
     expect(safeReturnPath("/events?gate=1")).toBe("/events?gate=1");
   });
 
-  it.each([null, "", "https://evil.example", "//evil.example", "/\\evil.example", "/login?next=/login"])(
+  it.each([
+    null,
+    "",
+    "https://evil.example",
+    "//evil.example",
+    "/\\evil.example",
+    "/login?next=/login",
+    "/.//evil.example",
+    "/..//evil.example",
+    "/a/..//evil.example",
+    "/%2e%2e//evil.example",
+  ])(
     "falls back to households for %s",
     (requestedPath) => {
       expect(safeReturnPath(requestedPath)).toBe("/households");
