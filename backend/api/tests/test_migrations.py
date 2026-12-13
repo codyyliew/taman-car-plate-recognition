@@ -6,8 +6,13 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from psycopg import errors
 from sqlalchemy import Engine, create_engine, inspect, make_url, text
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.schema import Household, Vehicle
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 TABLES = {
@@ -62,6 +67,17 @@ def list_tables(engine: Engine) -> set[str]:
     return set(inspect(engine).get_table_names()) - {"alembic_version"}
 
 
+def add_vehicle(engine: Engine, plate: str, plate_normalised: str) -> None:
+    with Session(engine) as session:
+        household = Household(unit=f"unit {uuid.uuid4().hex}")
+        session.add(household)
+        session.flush()
+        session.add(
+            Vehicle(household_id=household.id, plate=plate, plate_normalised=plate_normalised)
+        )
+        session.commit()
+
+
 def test_migrations_apply_cleanly_on_empty_database(empty_database: Engine):
     assert list_tables(empty_database) == set()
     config = Config(ALEMBIC_INI)
@@ -76,3 +92,17 @@ def test_migrations_downgrade_to_empty_and_upgrade_again(migrated_database: Engi
     assert list_tables(migrated_database) == set()
     command.upgrade(config, "head")
     assert list_tables(migrated_database) == TABLES
+
+
+def test_duplicate_normalised_plate_is_refused(migrated_database: Engine):
+    add_vehicle(migrated_database, plate="WA 1234 B", plate_normalised="WA1234B")
+    with pytest.raises(IntegrityError) as refused:
+        add_vehicle(migrated_database, plate="wa-1234-b", plate_normalised="WA1234B")
+    assert isinstance(refused.value.orig, errors.UniqueViolation)
+
+
+@pytest.mark.parametrize("plate_normalised", ["wa1234b", "WA 1234B", "WA-1234B", ""])
+def test_plate_not_in_normalised_form_is_refused(migrated_database: Engine, plate_normalised: str):
+    with pytest.raises(IntegrityError) as refused:
+        add_vehicle(migrated_database, plate="WA 1234 B", plate_normalised=plate_normalised)
+    assert isinstance(refused.value.orig, errors.CheckViolation)
