@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from backend.auth import DatabaseSession, require_committee
 from backend.conflicts import conflict_for
 from backend.plates import normalise_plate
-from backend.registry_fields import Plate
+from backend.registry_fields import DatabaseId, Plate
 from backend.schema import Household, Vehicle
 
 VEHICLE_CONFLICTS = {
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/vehicles", dependencies=[Depends(require_committee)]
 
 
 class VehicleFields(BaseModel):
-    household_id: int
+    household_id: DatabaseId
     plate: Plate
     is_active: bool = True
 
@@ -69,7 +69,9 @@ def create_vehicle(fields: VehicleFields, database: DatabaseSession) -> VehicleV
 
 
 @router.get("")
-def list_vehicles(database: DatabaseSession, household_id: int | None = None) -> list[VehicleView]:
+def list_vehicles(
+    database: DatabaseSession, household_id: DatabaseId | None = None
+) -> list[VehicleView]:
     query = select(Vehicle).order_by(Vehicle.plate_normalised)
     if household_id is not None:
         query = query.where(Vehicle.household_id == household_id)
@@ -77,13 +79,13 @@ def list_vehicles(database: DatabaseSession, household_id: int | None = None) ->
 
 
 @router.get("/{vehicle_id}")
-def get_vehicle(vehicle_id: int, database: DatabaseSession) -> VehicleView:
+def get_vehicle(vehicle_id: DatabaseId, database: DatabaseSession) -> VehicleView:
     return VehicleView.model_validate(find_vehicle(database, vehicle_id))
 
 
 @router.put("/{vehicle_id}")
 def replace_vehicle(
-    vehicle_id: int, fields: VehicleFields, database: DatabaseSession
+    vehicle_id: DatabaseId, fields: VehicleFields, database: DatabaseSession
 ) -> VehicleView:
     vehicle = find_vehicle(database, vehicle_id)
     apply_vehicle_fields(database, vehicle, fields)
@@ -92,6 +94,6 @@ def replace_vehicle(
 
 
 @router.delete("/{vehicle_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_vehicle(vehicle_id: int, database: DatabaseSession) -> None:
+def delete_vehicle(vehicle_id: DatabaseId, database: DatabaseSession) -> None:
     database.delete(find_vehicle(database, vehicle_id))
     commit_vehicle_change(database)

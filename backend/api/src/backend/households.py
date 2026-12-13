@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import DatabaseSession, require_committee
 from backend.conflicts import conflict_for
-from backend.registry_fields import ContactName, ContactPhone, Unit
+from backend.registry_fields import ContactName, ContactPhone, DatabaseId, Unit
 from backend.schema import Household
 
 HOUSEHOLD_CONFLICTS = {
@@ -59,13 +59,13 @@ def list_households(database: DatabaseSession) -> list[HouseholdView]:
 
 
 @router.get("/{household_id}")
-def get_household(household_id: int, database: DatabaseSession) -> HouseholdView:
+def get_household(household_id: DatabaseId, database: DatabaseSession) -> HouseholdView:
     return HouseholdView.model_validate(find_household(database, household_id))
 
 
 @router.put("/{household_id}")
 def replace_household(
-    household_id: int, fields: HouseholdFields, database: DatabaseSession
+    household_id: DatabaseId, fields: HouseholdFields, database: DatabaseSession
 ) -> HouseholdView:
     household = find_household(database, household_id)
     for name, value in fields.model_dump().items():
@@ -75,6 +75,6 @@ def replace_household(
 
 
 @router.delete("/{household_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_household(household_id: int, database: DatabaseSession) -> None:
+def delete_household(household_id: DatabaseId, database: DatabaseSession) -> None:
     database.delete(find_household(database, household_id))
     commit_household_change(database)

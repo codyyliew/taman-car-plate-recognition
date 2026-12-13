@@ -135,3 +135,20 @@ def record_open_event(engine: Engine, vehicle_id: int) -> None:
             )
         )
         database.commit()
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", f"/households/{2**63}", None),
+        ("PUT", f"/households/{2**63}", {"unit": "A"}),
+        ("DELETE", f"/vehicles/{2**63}", None),
+        ("GET", f"/vehicles?household_id={2**63}", None),
+        ("POST", "/vehicles", {"household_id": 2**63, "plate": "WXY1"}),
+        ("GET", "/vehicles/0", None),
+    ],
+)
+def test_out_of_range_id_is_refused_not_crashed(
+    committee_client: TestClient, method: str, path: str, body: dict[str, object] | None
+):
+    assert committee_client.request(method, path, json=body).status_code == 422

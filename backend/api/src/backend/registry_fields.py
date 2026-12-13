@@ -1,11 +1,14 @@
 from typing import Annotated
 
-from pydantic import AfterValidator, StringConstraints
+from pydantic import AfterValidator, Field, StringConstraints
 
 from backend.accounts import require_storable
 from backend.plates import normalise_plate
 
 PLATE_MAX_LENGTH = 20
+LARGEST_DATABASE_ID = 2**63 - 1
+
+DatabaseId = Annotated[int, Field(ge=1, le=LARGEST_DATABASE_ID)]
 
 
 def require_storable_plate(plate: str) -> str:
