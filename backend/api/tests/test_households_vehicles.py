@@ -152,3 +152,16 @@ def test_out_of_range_id_is_refused_not_crashed(
     committee_client: TestClient, method: str, path: str, body: dict[str, object] | None
 ):
     assert committee_client.request(method, path, json=body).status_code == 422
+
+
+def test_blank_contact_is_stored_as_missing(committee_client: TestClient):
+    response = committee_client.post(
+        "/households", json={"unit": "A", "contact_name": "  ", "contact_phone": ""}
+    )
+    assert response.json()["contact_name"] is None
+    assert response.json()["contact_phone"] is None
+
+
+def test_multi_line_household_text_is_refused(committee_client: TestClient):
+    response = committee_client.post("/households", json={"unit": "A\n1"})
+    assert response.status_code == 422

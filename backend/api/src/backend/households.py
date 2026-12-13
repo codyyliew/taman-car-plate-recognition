@@ -19,8 +19,8 @@ router = APIRouter(prefix="/households", dependencies=[Depends(require_committee
 
 class HouseholdFields(BaseModel):
     unit: Unit
-    contact_name: ContactName | None = None
-    contact_phone: ContactPhone | None = None
+    contact_name: ContactName = None
+    contact_phone: ContactPhone = None
 
 
 class HouseholdView(HouseholdFields):

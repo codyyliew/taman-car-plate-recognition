@@ -71,7 +71,9 @@ def test_import_skips_plates_already_registered_and_reuses_households(
         (",WXY1,,", "unit:"),
         ("A-1,,,", "plate:"),
         ("A-1,WXY1,,,extra", "row has more values"),
-        ("A-1", "plate:"),
+        ("A-1", "row has fewer values"),
+        ('"A\n1",WXY1,,', "unit:"),
+        ('A-1,"WXY\n1",,', "plate:"),
     ],
 )
 def test_invalid_rows_are_skipped_with_a_reason(
@@ -95,6 +97,9 @@ def test_header_is_matched_without_case_or_spaces_and_bom_is_ignored(committee_c
         (b"unit,contact_name\nA-1,x\n", 422),
         (b"unit,plate\n\xff\xfe,WXY1\n", 422),
         (HEADER.encode() + b"A," * MAX_IMPORT_BYTES, 413),
+        (b'unit,plate\nH1,"HHH1\nH2,HHH2\n', 422),
+        (b"unit,plate,plate\nA-1,WXY1,ABC1\n", 422),
+        (b"unit," + b"x" * 140_000 + b"\nA-1,WXY1\n", 422),
     ],
 )
 def test_unusable_file_is_refused_and_nothing_is_saved(

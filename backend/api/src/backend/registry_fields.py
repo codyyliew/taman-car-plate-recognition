@@ -1,6 +1,7 @@
+import unicodedata
 from typing import Annotated
 
-from pydantic import AfterValidator, Field, StringConstraints
+from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 
 from backend.accounts import require_storable
 from backend.plates import normalise_plate
@@ -17,16 +18,32 @@ def require_storable_plate(plate: str) -> str:
     return plate
 
 
+def require_single_line(text: str) -> str:
+    if any(unicodedata.category(char) == "Cc" for char in text):
+        raise ValueError("text must be one line without control characters")
+    return text
+
+
+def blank_as_missing(value: object) -> object:
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
 def trimmed_text(max_length: int, min_length: int = 0) -> StringConstraints:
     return StringConstraints(strip_whitespace=True, min_length=min_length, max_length=max_length)
 
 
-Unit = Annotated[str, trimmed_text(100, min_length=1), AfterValidator(require_storable)]
-ContactName = Annotated[str, trimmed_text(200), AfterValidator(require_storable)]
-ContactPhone = Annotated[str, trimmed_text(50), AfterValidator(require_storable)]
+STORABLE_LINE = (AfterValidator(require_storable), AfterValidator(require_single_line))
+
+Unit = Annotated[str, trimmed_text(100, min_length=1), *STORABLE_LINE]
+ContactNameText = Annotated[str, trimmed_text(200), *STORABLE_LINE]
+ContactPhoneText = Annotated[str, trimmed_text(50), *STORABLE_LINE]
+ContactName = Annotated[ContactNameText | None, BeforeValidator(blank_as_missing)]
+ContactPhone = Annotated[ContactPhoneText | None, BeforeValidator(blank_as_missing)]
 Plate = Annotated[
     str,
     trimmed_text(PLATE_MAX_LENGTH, min_length=1),
-    AfterValidator(require_storable),
+    *STORABLE_LINE,
     AfterValidator(require_storable_plate),
 ]
