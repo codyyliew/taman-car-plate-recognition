@@ -11,7 +11,7 @@ from backend.gate_decisions import (
     VehicleRead,
     decide_gate_action,
 )
-from backend.gate_rules import GateAction
+from backend.gate_rules import GateAction, ResidentGateRule
 from backend.gates import ConfiguredGate, configure_gates
 from backend.plates.matching import MatchRule, PlateMatcher
 
@@ -39,6 +39,8 @@ def read_plate(plate_text: str, confidence: float) -> VehicleRead:
 
 RESIDENT_ALERT = "Unregistered vehicle at resident gate"
 VISITOR_ALERT = "Unregistered visitor"
+RESIDENT_UNCONFIRMED = "Unconfirmed plate at resident gate"
+VISITOR_UNCONFIRMED = "Unconfirmed plate at visitor gate"
 
 
 @dataclass(frozen=True)
@@ -67,7 +69,7 @@ GATE_TYPE_CASES = [
         NOT_CONFIDENT,
         GateAction.ALERT,
         DecisionReason.LOW_CONFIDENCE,
-        RESIDENT_ALERT,
+        RESIDENT_UNCONFIRMED,
     ),
     ReadCase("visitor", "WXY1234", CONFIDENT, GateAction.LOG, DecisionReason.REGISTERED, None),
     ReadCase(
@@ -84,7 +86,7 @@ GATE_TYPE_CASES = [
         NOT_CONFIDENT,
         GateAction.ALERT,
         DecisionReason.LOW_CONFIDENCE,
-        VISITOR_ALERT,
+        VISITOR_UNCONFIRMED,
     ),
     ReadCase("exit", "WXY1234", CONFIDENT, GateAction.LOG, DecisionReason.REGISTERED, None),
     ReadCase("exit", "JKL9876", CONFIDENT, GateAction.LOG, DecisionReason.UNREGISTERED, None),
@@ -108,7 +110,7 @@ def test_each_gate_type_decides_registered_unregistered_and_low_confidence_reads
 
 @pytest.mark.parametrize(
     "confidence",
-    [0.0, MIN_CONFIDENCE_TO_TRUST_MATCH - 0.001, math.nan, -math.inf, math.inf],
+    [0.0, MIN_CONFIDENCE_TO_TRUST_MATCH - 0.001, math.nan, -math.inf, math.inf, 1.5, 95.0],
 )
 def test_a_read_below_the_confidence_threshold_never_opens_the_gate(
     gates_by_type, matcher, confidence
@@ -133,6 +135,7 @@ def test_an_ambiguous_look_alike_never_opens_the_gate_even_when_confident(gates_
     assert decision.match_rule == MatchRule.AMBIGUOUS
     assert decision.reason == DecisionReason.AMBIGUOUS_MATCH
     assert decision.action == GateAction.ALERT
+    assert decision.alert_message == RESIDENT_UNCONFIRMED
 
 
 def test_a_single_confident_look_alike_match_opens_the_resident_gate(gates_by_type, matcher):
@@ -152,3 +155,42 @@ def test_the_decision_records_gate_read_match_confidence_and_snapshot(gates_by_t
     assert decision.confidence == 0.93
     assert decision.snapshot_jpeg == SNAPSHOT
     assert decision.decided_at == SEEN_AT
+
+
+@pytest.mark.parametrize(
+    ("gate_type", "outcome"),
+    [
+        ("resident", (GateAction.ALERT, RESIDENT_UNCONFIRMED)),
+        ("visitor", (GateAction.ALERT, VISITOR_UNCONFIRMED)),
+        ("exit", (GateAction.LOG, None)),
+    ],
+)
+@pytest.mark.parametrize("plate_text", ["", "???", "WXY1234\u00e9"])
+def test_an_unreadable_plate_is_still_decided_and_never_opens(
+    gates_by_type, matcher, gate_type, outcome, plate_text
+):
+    decision = decide_gate_action(gates_by_type[gate_type], matcher, read_plate(plate_text, 1.0))
+
+    assert (decision.reason, decision.match_rule) == (DecisionReason.UNREADABLE, MatchRule.NO_MATCH)
+    assert (decision.action, decision.alert_message) == outcome
+    assert decision.read_plate == plate_text
+
+
+def test_an_alerting_rule_on_a_gate_type_without_a_custom_message_still_names_the_gate(
+    gates_by_type, matcher
+):
+    exit_gate = gates_by_type["exit"]
+    alerting_exit = ConfiguredGate(config=exit_gate.config, rule=ResidentGateRule())
+
+    decision = decide_gate_action(alerting_exit, matcher, read_plate("JKL9876", CONFIDENT))
+
+    assert decision.alert_message == "Unregistered vehicle at exit gate"
+
+
+def test_a_decision_repr_never_includes_the_snapshot(gates_by_type, matcher):
+    decision = decide_gate_action(
+        gates_by_type["resident"], matcher, read_plate(REGISTERED_PLATE, 1.0)
+    )
+
+    assert "jpeg" not in repr(decision)
+    assert "jpeg" not in repr(read_plate(REGISTERED_PLATE, 1.0))

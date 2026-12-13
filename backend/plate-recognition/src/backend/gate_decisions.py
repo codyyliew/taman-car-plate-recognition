@@ -1,6 +1,6 @@
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
@@ -9,10 +9,11 @@ from backend.gate_config import GateType
 from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate
 from backend.plates.matching import MatchRule, PlateMatch, PlateMatcher
+from backend.plates.normalise import InvalidPlateError
 
 MIN_CONFIDENCE_TO_TRUST_MATCH = 0.9
 
-ALERT_MESSAGES_BY_GATE_TYPE: Mapping[GateType, str] = MappingProxyType(
+UNREGISTERED_ALERTS_BY_GATE_TYPE: Mapping[GateType, str] = MappingProxyType(
     {
         GateType.RESIDENT: "Unregistered vehicle at resident gate",
         GateType.VISITOR: "Unregistered visitor",
@@ -25,13 +26,14 @@ class DecisionReason(StrEnum):
     UNREGISTERED = "unregistered"
     AMBIGUOUS_MATCH = "ambiguous_match"
     LOW_CONFIDENCE = "low_confidence"
+    UNREADABLE = "unreadable"
 
 
 @dataclass(frozen=True)
 class VehicleRead:
     plate_text: str
     confidence: float
-    snapshot_jpeg: bytes
+    snapshot_jpeg: bytes = field(repr=False)
     seen_at: datetime
 
 
@@ -45,12 +47,12 @@ class GateDecision:
     reason: DecisionReason
     action: GateAction
     alert_message: str | None
-    snapshot_jpeg: bytes
+    snapshot_jpeg: bytes = field(repr=False)
     decided_at: datetime
 
 
 def is_confident(confidence: float, min_confidence: float) -> bool:
-    return math.isfinite(confidence) and confidence >= min_confidence
+    return math.isfinite(confidence) and min_confidence <= confidence <= 1.0
 
 
 def classify_read(match: PlateMatch, confidence: float, min_confidence: float) -> DecisionReason:
@@ -63,10 +65,28 @@ def classify_read(match: PlateMatch, confidence: float, min_confidence: float) -
     return DecisionReason.REGISTERED
 
 
-def alert_message_for(gate_type: GateType, action: GateAction) -> str | None:
+def alert_message_for(
+    gate_type: GateType, reason: DecisionReason, action: GateAction
+) -> str | None:
     if action != GateAction.ALERT:
         return None
-    return ALERT_MESSAGES_BY_GATE_TYPE[gate_type]
+    if reason == DecisionReason.UNREGISTERED:
+        return UNREGISTERED_ALERTS_BY_GATE_TYPE.get(
+            gate_type, f"Unregistered vehicle at {gate_type} gate"
+        )
+    return f"Unconfirmed plate at {gate_type} gate"
+
+
+def match_and_classify(
+    matcher: PlateMatcher, vehicle_read: VehicleRead, min_confidence: float
+) -> tuple[PlateMatch, DecisionReason]:
+    try:
+        match = matcher.match(vehicle_read.plate_text)
+    except InvalidPlateError:
+        return PlateMatch(
+            vehicle_read.plate_text, MatchRule.NO_MATCH, ()
+        ), DecisionReason.UNREADABLE
+    return match, classify_read(match, vehicle_read.confidence, min_confidence)
 
 
 def decide_gate_action(
@@ -75,8 +95,7 @@ def decide_gate_action(
     vehicle_read: VehicleRead,
     min_confidence: float = MIN_CONFIDENCE_TO_TRUST_MATCH,
 ) -> GateDecision:
-    match = matcher.match(vehicle_read.plate_text)
-    reason = classify_read(match, vehicle_read.confidence, min_confidence)
+    match, reason = match_and_classify(matcher, vehicle_read, min_confidence)
     action = gate.rule.decide(is_registered=reason == DecisionReason.REGISTERED)
     return GateDecision(
         gate_id=gate.config.id,
@@ -86,7 +105,7 @@ def decide_gate_action(
         confidence=vehicle_read.confidence,
         reason=reason,
         action=action,
-        alert_message=alert_message_for(gate.config.type, action),
+        alert_message=alert_message_for(gate.config.type, reason, action),
         snapshot_jpeg=vehicle_read.snapshot_jpeg,
         decided_at=vehicle_read.seen_at,
     )
