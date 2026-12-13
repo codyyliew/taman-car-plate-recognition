@@ -11,6 +11,7 @@ Maintained by `learn-from-review`. One row per rule. Prose-only rows are candida
 | PR description max ~5 lines | prose: `.claude/rules/preferences.md`, `open-pr` | — | — |
 | Verify on the real local stack, recorded as a browser-tab video | prose: `.claude/rules/preferences.md`, `verify` | — | — |
 | Never commit or push on `main` | prose: `CLAUDE.md` | — | — |
+| Commit messages and PR titles are `type(scope): description`; squash merge only | settings: repo allows only squash, squash title = PR title; CI: `.github/workflows/pr-title.yml`; git hook: `.githooks/commit-msg`; both run `scripts/ci/check_commit_message.py` | rejects `feat: no scope` and `chore: bad` (hook exit 1) | — |
 | No comments or docstrings in code | CI + git hook: `scripts/ci/check_python_comments.py`, ESLint `local/no-comments` in both frontends | flags `# why` and docstrings in `scripts/ci/test_checks.py`; ESLint flags a probe `// explain things` | — |
 | Every `CLAUDE.md` has a flow diagram and is at most 60 lines; every `AGENTS.md` has a `CLAUDE.md` beside it | CI + git hook: `scripts/ci/check_context_files.py` | — | — |
 | Docs are decisions only (ADRs); plans are GitHub issues | prose: `CLAUDE.md` Docs | — | — |

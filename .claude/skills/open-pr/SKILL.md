@@ -11,7 +11,7 @@ Before running: the branch is self-reviewed and verified. If it has not been ver
 2. Recordings: find the `verify` before/after recordings of the real local stack (check they show no tokens, emails or session ids). If none exist, say so to the user before opening.
 3. Reviewer: always ask the user who should review this PR (AskUserQuestion; offer recent reviewers from `gh pr list --state merged --author @me --json reviews --limit 10` as options). Use their GitHub login; if they give a name, resolve it with `gh api repos/{owner}/{repo}/collaborators --jq '.[].login'` and confirm. "None" is a valid answer. No user available (unattended run): assign no reviewer.
 4. Push the feature branch if it is not on the remote yet. Never push `main` or force-push.
-5. Title: the repo's convention (`type(scope): subject`, under 72 characters).
+5. Title: `type(scope): description`, at most 72 characters, scope required; it becomes the squash commit on `main`. Check it with `python3 scripts/ci/check_commit_message.py --title "<title>"` before opening.
 6. Body, following the repo's PR template:
    - `Closes #<n>` when the PR resolves an issue.
    - At most about 5 lines of prose: what changed and why, then only what a reviewer cannot see in the diff (risks, deploy steps, how it was verified and on which environment). State a risk from what you ran (counts, concrete examples), never a guess at its scope.
