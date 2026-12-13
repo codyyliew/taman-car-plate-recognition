@@ -37,7 +37,8 @@ def login(credentials: LoginRequest, database: DatabaseSession, response: Respon
         select(User).where(User.email == credentials.email).where(User.disabled_at.is_(None))
     )
     password_hash = user.password_hash if user else None
-    if user is None or not is_password_correct(password_hash, credentials.password):
+    is_correct = is_password_correct(password_hash, credentials.password)
+    if user is None or not is_correct:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "email or password is wrong")
     start_session(database, user, response)
     return Account.model_validate(user)

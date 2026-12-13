@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
+from backend import auth_routes
 from backend.api import create_app
 from backend.auth import hash_password
 from backend.create_committee import main as create_committee_main
@@ -200,3 +201,17 @@ def test_create_committee_command_makes_an_account_that_can_log_in(
     assert login(client, "chair@example.test") == 200
     assert client.get("/auth/me").json()["role"] == "committee"
     assert invite(client, "guard2@example.test")
+
+
+def test_unknown_email_still_runs_a_password_check(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    checked_hashes: list[str | None] = []
+
+    def record_check(password_hash: str | None, password: str) -> bool:
+        checked_hashes.append(password_hash)
+        return False
+
+    monkeypatch.setattr(auth_routes, "is_password_correct", record_check)
+    assert login(client, "nobody@example.test") == 401
+    assert checked_hashes == [None]
