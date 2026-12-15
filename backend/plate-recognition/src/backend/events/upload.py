@@ -37,6 +37,14 @@ def is_rejected_for_good(response: httpx.Response) -> bool:
     return response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
 
 
+def log_upload_retry(error: Exception) -> None:
+    logger.warning(
+        "event upload failed (%s), retrying in %s seconds",
+        type(error).__name__,
+        UPLOAD_RETRY_SECONDS,
+    )
+
+
 class ApiEventClient:
     def __init__(self, client: httpx.Client) -> None:
         self._client = client
@@ -66,12 +74,12 @@ class EventUploader:
         while (pending := self._outbox.oldest()) is not None:
             try:
                 self._send_or_drop_rejected(pending)
+            except httpx.HTTPStatusError as error:
+                self._outbox.record_failed_upload(pending.row_id)
+                log_upload_retry(error)
+                return
             except UPLOAD_FAILURES as error:
-                logger.warning(
-                    "event upload failed (%s), retrying in %s seconds",
-                    type(error).__name__,
-                    UPLOAD_RETRY_SECONDS,
-                )
+                log_upload_retry(error)
                 return
             self._outbox.remove(pending.row_id)
 

@@ -1,4 +1,6 @@
+import sqlite3
 import threading
+from contextlib import closing
 
 import pytest
 from events_api import FakeEventsApi, event_client_for
@@ -6,7 +8,7 @@ from outbox_events import SNAPSHOT_JPEG, make_decision
 from test_allowlist_startup import wait_until
 
 from backend.config import get_settings
-from backend.events.outbox import SqliteEventOutbox, queue_decision
+from backend.events.outbox import MAX_FAILED_UPLOADS, SqliteEventOutbox, queue_decision
 from backend.events.upload import EventUploader, run_event_upload
 from backend.main import start_event_upload
 
@@ -90,6 +92,46 @@ def test_an_event_refused_without_a_validation_error_stays_queued(outbox, api, u
     uploader.upload_pending()
 
     assert list(api.admin_log) == [event_id]
+
+
+def queued_row_count(path) -> int:
+    with closing(sqlite3.connect(path)) as connection:
+        (count,) = connection.execute("SELECT COUNT(*) FROM pending_events").fetchone()
+    return count
+
+
+def test_an_unreadable_queued_event_is_kept_aside_and_later_events_upload(
+    tmp_path, outbox, api, uploader
+):
+    queue_decision(outbox, make_decision("ABC1"))
+    with closing(sqlite3.connect(tmp_path / "outbox.sqlite3")) as connection, connection:
+        connection.execute("UPDATE pending_events SET event = 'not json'")
+    later = str(queue_decision(outbox, make_decision("WXY2")))
+
+    uploader.upload_pending()
+
+    assert list(api.admin_log) == [later]
+    assert outbox.oldest() is None
+    assert queued_row_count(tmp_path / "outbox.sqlite3") == 1
+
+
+def test_an_event_the_api_keeps_failing_moves_behind_later_events_until_it_uploads(
+    outbox, api, uploader
+):
+    api.refused_plates = {"STUCK1"}
+    api.refusal_status = 500
+    stuck = str(queue_decision(outbox, make_decision("STUCK1")))
+    later = str(queue_decision(outbox, make_decision("WXY2")))
+
+    for _ in range(MAX_FAILED_UPLOADS + 1):
+        uploader.upload_pending()
+    assert list(api.admin_log) == [later]
+
+    api.refused_plates = set()
+    uploader.upload_pending()
+
+    assert list(api.admin_log) == [later, stuck]
+    assert outbox.oldest() is None
 
 
 def test_events_stay_queued_while_the_device_key_is_refused(outbox, api):
