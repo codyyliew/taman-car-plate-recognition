@@ -5,8 +5,6 @@ from contextlib import closing
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from pydantic import ValidationError
-
 from backend.events.outbound import (
     OutboundEvent,
     PendingEvent,
@@ -27,7 +25,8 @@ CREATE_TABLE = (
 )
 INSERT_EVENT = "INSERT INTO pending_events (event, snapshot_jpeg) VALUES (?, ?)"
 SELECT_OLDEST = (
-    "SELECT id, event, snapshot_jpeg FROM pending_events WHERE is_unreadable = 0 "
+    "SELECT id, typeof(event), CAST(event AS BLOB), typeof(snapshot_jpeg), snapshot_jpeg "
+    "FROM pending_events WHERE is_unreadable = 0 "
     "ORDER BY failed_uploads >= ?, id LIMIT 1"
 )
 SET_ASIDE_UNREADABLE = "UPDATE pending_events SET is_unreadable = 1 WHERE id = ?"
@@ -91,9 +90,31 @@ def keep_within(connection: sqlite3.Connection, max_bytes: int) -> None:
         )
 
 
-def pending_from_row(row: tuple[int, str, bytes | None]) -> PendingEvent:
-    row_id, event, snapshot_jpeg = row
-    return PendingEvent(row_id, OutboundEvent.model_validate_json(event), snapshot_jpeg)
+class UnreadableRowError(ValueError):
+    pass
+
+
+def event_from_stored(storage_type: str, stored: bytes) -> OutboundEvent:
+    if storage_type != "text":
+        raise UnreadableRowError(f"event is stored as {storage_type}, not text")
+    return OutboundEvent.model_validate_json(stored.decode("utf-8"))
+
+
+def snapshot_from_stored(storage_type: str, stored: object) -> bytes | None:
+    if storage_type == "null":
+        return None
+    if storage_type != "blob" or not isinstance(stored, bytes):
+        raise UnreadableRowError(f"snapshot is stored as {storage_type}, not blob")
+    return stored
+
+
+def pending_from_row(row: tuple[int, str, bytes, str, object]) -> PendingEvent:
+    row_id, event_type, event, snapshot_type, snapshot_jpeg = row
+    return PendingEvent(
+        row_id,
+        event_from_stored(event_type, event),
+        snapshot_from_stored(snapshot_type, snapshot_jpeg),
+    )
 
 
 def set_aside_unreadable(connection: sqlite3.Connection, row_id: int) -> None:
@@ -136,7 +157,7 @@ class SqliteEventOutbox:
             while row := connection.execute(SELECT_OLDEST, (MAX_FAILED_UPLOADS,)).fetchone():
                 try:
                     return pending_from_row(row)
-                except ValidationError:
+                except ValueError:
                     set_aside_unreadable(connection, row[0])
         return None
 

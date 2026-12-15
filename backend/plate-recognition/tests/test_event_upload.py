@@ -100,12 +100,21 @@ def queued_row_count(path) -> int:
     return count
 
 
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "UPDATE pending_events SET event = 'not json'",
+        "UPDATE pending_events SET event = CAST(X'ff7b7d' AS TEXT)",
+        "UPDATE pending_events SET snapshot_jpeg = 'notbytes'",
+    ],
+    ids=["invalid-json", "invalid-utf8-event", "text-snapshot"],
+)
 def test_an_unreadable_queued_event_is_kept_aside_and_later_events_upload(
-    tmp_path, outbox, api, uploader
+    tmp_path, outbox, api, uploader, corruption
 ):
     queue_decision(outbox, make_decision("ABC1"))
     with closing(sqlite3.connect(tmp_path / "outbox.sqlite3")) as connection, connection:
-        connection.execute("UPDATE pending_events SET event = 'not json'")
+        connection.execute(corruption)
     later = str(queue_decision(outbox, make_decision("WXY2")))
 
     uploader.upload_pending()
