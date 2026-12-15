@@ -1,3 +1,5 @@
+import dataclasses
+import functools
 import json
 import logging
 import threading
@@ -7,10 +9,21 @@ import pytest
 from fakes import FakeCaptureFactory, make_frame
 from pydantic import ValidationError
 
+from backend.allowlist.snapshot import AllowlistSnapshot
+from backend.allowlist.sync import LiveAllowlist
 from backend.camera import Frame, open_camera_source
 from backend.config import get_settings
+from backend.events.outbox import SqliteEventOutbox
+from backend.gate_rules import GateAction
+from backend.gate_watch import GATE_OPEN_PULSE_MS
 from backend.gates import ConfiguredGate, configure_gates
-from backend.main import GateStoppedError, build_startup_message, run_gates, run_pipeline
+from backend.main import (
+    GateStoppedError,
+    build_gate_runner,
+    build_startup_message,
+    run_gates,
+)
+from backend.plate_reader import BoundingBox, PlateRead
 
 
 def test_startup_message_names_the_api(service_environment):
@@ -39,6 +52,31 @@ def stop_on_reconnect(_seconds: float) -> None:
     raise StreamStoppedError
 
 
+REGISTERED_PLATE = "WXY1234"
+
+
+class RecordingPlateReader:
+    def __init__(self) -> None:
+        self.read_frames: list[Frame] = []
+
+    def read(self, frame: Frame) -> list[PlateRead]:
+        self.read_frames.append(frame)
+        return [PlateRead(REGISTERED_PLATE, 0.97, BoundingBox(x1=2, y1=2, x2=20, y2=12))]
+
+
+class RecordingActuator:
+    def __init__(self) -> None:
+        self.pulses_ms: list[int] = []
+
+    def open(self, pulse_ms: int) -> None:
+        self.pulses_ms.append(pulse_ms)
+
+
+@pytest.fixture
+def outbox(tmp_path) -> SqliteEventOutbox:
+    return SqliteEventOutbox(tmp_path / "outbox.sqlite3", max_bytes=10_000_000)
+
+
 @pytest.mark.parametrize(
     ("camera", "expected_location"),
     [
@@ -50,21 +88,44 @@ def stop_on_reconnect(_seconds: float) -> None:
         ({"kind": "file", "path": "/videos/gate.mp4"}, "/videos/gate.mp4"),
     ],
 )
-def test_pipeline_runs_on_every_source_type_chosen_by_config(
-    service_environment, three_gates, camera, expected_location
+def test_each_gate_reads_every_frame_from_the_source_type_chosen_by_config(
+    service_environment, three_gates, outbox, camera, expected_location
 ):
     three_gates[0]["camera"] = camera
     service_environment.setenv("GATES", json.dumps(three_gates))
     factory = FakeCaptureFactory([[make_frame(1), make_frame(2)]])
-    gate_camera = get_settings().gates[0].camera
-    source = open_camera_source(gate_camera, factory, stop_on_reconnect)
-    handled_frames: list[Frame] = []
+    open_source = functools.partial(
+        open_camera_source, open_capture=factory, sleep=stop_on_reconnect
+    )
+    reader = RecordingPlateReader()
+    allowlist = LiveAllowlist(AllowlistSnapshot(None, ()))
+    run = build_gate_runner(reader, allowlist, outbox, open_source)
 
     with suppress(StreamStoppedError):
-        run_pipeline(source, handled_frames.append)
+        run(configure_gates(get_settings().gates)[0])
 
     assert factory.opened_locations == [expected_location]
-    assert [int(frame[0, 0, 0]) for frame in handled_frames] == [1, 2]
+    assert [int(frame[0, 0, 0]) for frame in reader.read_frames] == [1, 2]
+
+
+def test_a_registered_vehicle_on_camera_opens_the_resident_gate_and_is_queued(
+    service_environment, three_gates, outbox
+):
+    three_gates[0]["camera"] = {"kind": "file", "path": "/videos/gate.mp4"}
+    service_environment.setenv("GATES", json.dumps(three_gates))
+    factory = FakeCaptureFactory([[make_frame(level) for level in (10, 20, 30)]])
+    open_source = functools.partial(open_camera_source, open_capture=factory)
+    allowlist = LiveAllowlist(AllowlistSnapshot('"v1"', (REGISTERED_PLATE,)))
+    gate = dataclasses.replace(
+        configure_gates(get_settings().gates)[0], actuator=RecordingActuator()
+    )
+
+    build_gate_runner(RecordingPlateReader(), allowlist, outbox, open_source)(gate)
+
+    assert gate.actuator.pulses_ms == [GATE_OPEN_PULSE_MS]
+    pending = outbox.oldest()
+    assert pending is not None
+    assert pending.event.decision == GateAction.OPEN
 
 
 def test_every_configured_gate_runs_its_own_pipeline(service_environment):
