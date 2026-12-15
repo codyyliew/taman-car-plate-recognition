@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, UrlConstraints
 
+DEFAULT_PULSE_MS = 1000
+
 
 class GateType(StrEnum):
     RESIDENT = "resident"
@@ -49,6 +51,7 @@ class GateConfig(StrictConfigModel):
     type: GateType
     camera: CameraSource
     actuator: ActuatorConfig
+    pulse_ms: int = Field(default=DEFAULT_PULSE_MS, gt=0, strict=True)
 
 
 def find_duplicate_gate_ids(gates: list[GateConfig]) -> set[str]:
