@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend import (
     allowlist,
+    audit_log,
     auth_routes,
     device_events,
     events,
@@ -74,4 +75,5 @@ def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
     app.include_router(allowlist.router)
     app.include_router(device_events.router)
     app.include_router(events.router)
+    app.include_router(audit_log.router)
     return app

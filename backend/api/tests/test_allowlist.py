@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from fastapi.testclient import TestClient
 from httpx import Response
 from sign_in import signed_in_as
-from sqlalchemy import Engine, update
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from backend.schema import Household, Vehicle
@@ -72,7 +72,7 @@ def test_changed_allowlist_returns_the_new_list(client: TestClient, migrated_dat
     add_vehicles(migrated_database, {"ABC1": True, "DEF2": True})
     entity_tag = device_get(client, issued.key).headers["etag"]
     with Session(migrated_database) as database:
-        database.execute(update(Vehicle).where(Vehicle.plate == "DEF2").values(is_active=False))
+        database.scalars(select(Vehicle).where(Vehicle.plate == "DEF2")).one().is_active = False
         database.commit()
     changed = device_get(client, issued.key, {"If-None-Match": entity_tag})
     assert changed.status_code == 200

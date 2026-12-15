@@ -122,7 +122,8 @@ def test_disabled_user_loses_session_and_cannot_login(
 ):
     signed_in_as(client, migrated_database, "guard")
     with Session(migrated_database) as database:
-        database.execute(update(User).values(disabled_at=datetime.now(UTC)))
+        for user in database.scalars(select(User)):
+            user.disabled_at = datetime.now(UTC)
         database.commit()
     assert client.get("/auth/me").status_code == 401
     assert login(client, "guard@example.test") == 401
@@ -144,9 +145,8 @@ def test_expired_invite_is_refused(client: TestClient, migrated_database: Engine
     committee = signed_in_as(client, migrated_database, "committee")
     token = invite(committee, "late@example.test")
     with Session(migrated_database) as database:
-        database.execute(
-            update(User).values(invite_expires_at=datetime.now(UTC) - timedelta(seconds=1))
-        )
+        for user in database.scalars(select(User)):
+            user.invite_expires_at = datetime.now(UTC) - timedelta(seconds=1)
         database.commit()
     response = client.post("/auth/accept-invite", json={"token": token, "password": PASSWORD})
     assert response.status_code == 400
