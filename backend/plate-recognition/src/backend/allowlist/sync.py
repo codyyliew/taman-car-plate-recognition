@@ -1,6 +1,7 @@
 import logging
 import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -11,7 +12,7 @@ from backend.allowlist.client import ApiAllowlistClient, MissingEntityTagError
 from backend.allowlist.snapshot import AllowlistSnapshot
 from backend.allowlist.store import SqliteAllowlistStore
 from backend.plates.matching import PlateMatcher
-from backend.plates.normalise import InvalidPlateError
+from backend.plates.normalise import InvalidPlateError, normalise_plate
 
 logger = logging.getLogger("plate-recognition.allowlist")
 
@@ -19,7 +20,6 @@ SYNC_FAILURES = (
     httpx.HTTPError,
     ValidationError,
     MissingEntityTagError,
-    InvalidPlateError,
     sqlite3.Error,
 )
 
@@ -34,9 +34,30 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def is_valid_plate(plate: str) -> bool:
+    try:
+        normalise_plate(plate)
+    except InvalidPlateError:
+        return False
+    return True
+
+
+def without_invalid_plates(snapshot: AllowlistSnapshot) -> AllowlistSnapshot:
+    valid_plates = tuple(plate for plate in snapshot.plates if is_valid_plate(plate))
+    skipped_count = len(snapshot.plates) - len(valid_plates)
+    if skipped_count:
+        logger.error("skipped %d registered plates that are not valid plates", skipped_count)
+    return replace(snapshot, plates=valid_plates)
+
+
+def build_live_state(snapshot: AllowlistSnapshot) -> tuple[AllowlistSnapshot, PlateMatcher]:
+    usable = without_invalid_plates(snapshot)
+    return usable, PlateMatcher(usable.plates)
+
+
 class LiveAllowlist:
     def __init__(self, snapshot: AllowlistSnapshot) -> None:
-        self._current = (snapshot, PlateMatcher(snapshot.plates))
+        self._current = build_live_state(snapshot)
 
     @property
     def snapshot(self) -> AllowlistSnapshot:
@@ -47,7 +68,7 @@ class LiveAllowlist:
         return self._current[1]
 
     def replace(self, snapshot: AllowlistSnapshot) -> None:
-        self._current = (snapshot, PlateMatcher(snapshot.plates))
+        self._current = build_live_state(snapshot)
 
 
 class AllowlistSyncer:
@@ -68,7 +89,7 @@ class AllowlistSyncer:
         if fetched.entity_tag == self._live.snapshot.entity_tag:
             return
         self._live.replace(fetched)
-        self._store.save(fetched)
+        self._store.save(self._live.snapshot)
 
     def sync_once(self) -> None:
         try:

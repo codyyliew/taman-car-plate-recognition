@@ -133,15 +133,29 @@ def test_a_plate_removed_in_admin_stops_opening_after_the_next_sync(api, store, 
     assert store.load().plates == (OTHER_PLATE,)
 
 
-def test_a_list_with_an_unreadable_plate_keeps_the_last_list(api, store, resident_gate):
+def test_an_unreadable_plate_is_skipped_and_the_rest_of_the_list_applies(
+    api, store, resident_gate, caplog
+):
     syncer, live = start_syncer(api, store)
     syncer.sync_once()
-    api.plates = ["???"]
+    api.plates = ["???", OTHER_PLATE]
 
-    syncer.sync_once()
+    with caplog.at_level(logging.ERROR, logger="plate-recognition.allowlist"):
+        syncer.sync_once()
 
+    assert gate_action_for(resident_gate, live, RESIDENT_PLATE) == GateAction.ALERT
+    assert gate_action_for(resident_gate, live, OTHER_PLATE) == GateAction.OPEN
+    assert store.load() == AllowlistSnapshot(api.entity_tag, (OTHER_PLATE,))
+    assert caplog.messages == ["skipped 1 registered plates that are not valid plates"]
+
+
+def test_a_saved_list_with_an_unreadable_plate_still_loads_the_rest(store, resident_gate):
+    store.save(AllowlistSnapshot('"saved"', ("???", RESIDENT_PLATE)))
+
+    live = LiveAllowlist(store.load())
+
+    assert live.snapshot.plates == (RESIDENT_PLATE,)
     assert gate_action_for(resident_gate, live, RESIDENT_PLATE) == GateAction.OPEN
-    assert store.load().plates == (OTHER_PLATE, RESIDENT_PLATE)
 
 
 def test_sync_logs_never_contain_the_device_key(api, store, caplog):
