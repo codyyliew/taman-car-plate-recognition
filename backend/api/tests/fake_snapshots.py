@@ -15,5 +15,8 @@ class FakeSnapshotStore:
         self.before_save()
         self.saved[key] = jpeg
 
+    def delete(self, key: str) -> None:
+        self.saved.pop(key, None)
+
     def signed_url_for(self, key: str, lifetime: timedelta) -> str:
         return f"https://signed.test/{key}?expires-in={int(lifetime.total_seconds())}"

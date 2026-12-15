@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import AfterValidator, AwareDatetime, Base64Bytes, BaseModel, Field
@@ -12,7 +12,7 @@ from backend.device_auth import AuthenticatedDevice
 from backend.plates import InvalidPlateError, normalise_plate
 from backend.registry_fields import PLATE_MAX_LENGTH, STORABLE_LINE, trimmed_text
 from backend.schema import Event, GateDevice
-from backend.snapshots import StoredSnapshots
+from backend.snapshots import SnapshotStore, StoredSnapshots
 
 SNAPSHOT_MAX_BYTES = 5 * 1024 * 1024
 JPEG_START = b"\xff\xd8\xff"
@@ -62,7 +62,7 @@ def normalised_or_none(plate_read: str | None) -> str | None:
 
 
 def snapshot_key_for(device: GateDevice, event_id: UUID) -> str:
-    return f"events/gate-devices/{device.id}/{event_id}.jpg"
+    return f"events/gate-devices/{device.id}/{event_id}/{uuid4()}.jpg"
 
 
 def find_received(database: Session, event_id: UUID) -> Event | None:
@@ -107,12 +107,25 @@ def insert_new_event(
     return inserted
 
 
-def save_snapshot(snapshots: StoredSnapshots, device: GateDevice, event: DeviceEvent) -> str | None:
+def save_snapshot(snapshots: SnapshotStore, device: GateDevice, event: DeviceEvent) -> str | None:
     if event.snapshot_jpeg is None:
         return None
     key = snapshot_key_for(device, event.event_id)
     snapshots.save(key, event.snapshot_jpeg)
     return key
+
+
+def insert_with_snapshot(
+    database: Session, snapshots: SnapshotStore, device: GateDevice, event: DeviceEvent
+) -> int | None:
+    snapshot_key = save_snapshot(snapshots, device, event)
+    inserted_id = None
+    try:
+        inserted_id = insert_new_event(database, device, event, snapshot_key)
+    finally:
+        if inserted_id is None and snapshot_key is not None:
+            snapshots.delete(snapshot_key)
+    return inserted_id
 
 
 @router.post(
@@ -130,8 +143,7 @@ def ingest_event(
     received = find_received(database, event.event_id)
     if received is not None:
         return receipt_for_resent(received, device, response)
-    snapshot_key = save_snapshot(snapshots, device, event)
-    inserted_id = insert_new_event(database, device, event, snapshot_key)
+    inserted_id = insert_with_snapshot(database, snapshots, device, event)
     if inserted_id is None:
         existing = find_inserted_by_another_request(database, event.event_id)
         return receipt_for_resent(existing, device, response)

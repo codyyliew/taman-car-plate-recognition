@@ -40,6 +40,14 @@ def test_save_creates_the_bucket_when_it_is_missing():
         uploader.assert_no_pending_responses()
 
 
+def test_delete_removes_the_object_through_the_internal_endpoint():
+    store = connect_snapshot_store(SETTINGS)
+    with Stubber(store.uploader) as uploader:
+        uploader.add_response("delete_object", {}, {"Bucket": "snapshots", "Key": KEY})
+        store.delete(KEY)
+        uploader.assert_no_pending_responses()
+
+
 def test_signed_url_is_a_short_lived_signature_on_the_public_endpoint():
     store: S3SnapshotStore = connect_snapshot_store(SETTINGS)
     url = store.signed_url_for(KEY, timedelta(minutes=5))

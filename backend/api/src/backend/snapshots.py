@@ -15,6 +15,8 @@ SNAPSHOT_CONTENT_TYPE = "image/jpeg"
 class SnapshotStore(Protocol):
     def save(self, key: str, jpeg: bytes) -> None: ...
 
+    def delete(self, key: str) -> None: ...
+
     def signed_url_for(self, key: str, lifetime: timedelta) -> str: ...
 
 
@@ -41,6 +43,9 @@ class S3SnapshotStore:
                 raise
             self.uploader.create_bucket(Bucket=self.bucket)
             self.put(key, jpeg)
+
+    def delete(self, key: str) -> None:
+        self.uploader.delete_object(Bucket=self.bucket, Key=key)
 
     def signed_url_for(self, key: str, lifetime: timedelta) -> str:
         return self.signer.generate_presigned_url(

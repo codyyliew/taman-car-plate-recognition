@@ -91,6 +91,46 @@ def test_event_inserted_by_a_concurrent_request_is_not_duplicated(
     raced = client.post("/device/events", json=device_event(event_id), headers=headers)
     assert raced.status_code == 200
     assert event_count(migrated_database) == 1
+    assert snapshot_store.saved == {}
+
+
+def send_once_before_the_next_save(
+    client: TestClient, snapshot_store: FakeSnapshotStore, key: str, event: dict[str, object]
+) -> None:
+    def send_once() -> None:
+        snapshot_store.before_save = lambda: None
+        client.post("/device/events", json=event, headers=as_device(key))
+
+    snapshot_store.before_save = send_once
+
+
+def test_request_losing_a_snapshot_race_keeps_the_winning_snapshot(
+    client: TestClient, migrated_database: Engine, snapshot_store: FakeSnapshotStore
+):
+    gate = gate_with_devices(client, migrated_database)
+    event_id = uuid.uuid4()
+    send_once_before_the_next_save(client, snapshot_store, gate.keys[0], device_event(event_id))
+    lost = client.post(
+        "/device/events", json=device_event(event_id, OTHER_JPEG), headers=as_device(gate.keys[0])
+    )
+    assert lost.status_code == 200
+    [stored] = stored_events(migrated_database)
+    assert snapshot_store.saved == {stored.snapshot_key: JPEG}
+
+
+def test_request_losing_a_race_to_another_device_leaves_no_snapshot(
+    client: TestClient, migrated_database: Engine, snapshot_store: FakeSnapshotStore
+):
+    gate = gate_with_devices(client, migrated_database, device_count=2)
+    event_id = uuid.uuid4()
+    winner = device_event(event_id, snapshot=None)
+    send_once_before_the_next_save(client, snapshot_store, gate.keys[0], winner)
+    lost = client.post(
+        "/device/events", json=device_event(event_id), headers=as_device(gate.keys[1])
+    )
+    assert lost.status_code == 409
+    assert event_count(migrated_database) == 1
+    assert snapshot_store.saved == {}
 
 
 def test_event_without_a_valid_device_key_is_refused(
