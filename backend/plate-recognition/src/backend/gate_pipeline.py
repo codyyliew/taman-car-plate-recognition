@@ -87,13 +87,7 @@ class GateFrameHandler:
 
     def decide_and_act(self, vehicle_read: VehicleRead) -> GateDecision:
         decision = decide_gate_action(self._gate, self._allowlist.matcher, vehicle_read)
-        logger.info(
-            "gate %s: %s -> %s (%s)",
-            decision.gate_id,
-            decision.read_plate,
-            decision.action,
-            decision.reason,
-        )
+        logger.info("gate %s: %s (%s)", decision.gate_id, decision.action, decision.reason)
         try:
             open_if_decided(self._gate, decision)
         finally:
