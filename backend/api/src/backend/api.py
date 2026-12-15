@@ -18,6 +18,7 @@ from backend import (
     gate_devices,
     gates,
     households,
+    training_export,
     users,
     vehicle_import,
     vehicles,
@@ -77,5 +78,6 @@ def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
     app.include_router(device_events.router)
     app.include_router(events.router)
     app.include_router(event_reviews.router)
+    app.include_router(training_export.router)
     app.include_router(audit_log.router)
     return app
