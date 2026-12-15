@@ -168,3 +168,22 @@ def test_a_plate_added_to_the_live_list_opens_on_the_next_pass(gates_by_id, outb
         GateAction.ALERT,
         GateAction.OPEN,
     ]
+
+
+class BrokenRelayError(OSError):
+    pass
+
+
+class FailingActuator:
+    def open(self, pulse_ms: int) -> None:
+        raise BrokenRelayError(pulse_ms)
+
+
+def test_a_failed_open_still_queues_its_event(gates_by_id, allowlist, outbox):
+    resident = gates_by_id["resident-main"]
+    gate = ConfiguredGate(config=resident.config, rule=resident.rule, actuator=FailingActuator())
+
+    with pytest.raises(BrokenRelayError):
+        drive_one_pass(gate, REGISTERED_PLATE, allowlist, outbox)
+
+    assert [event.event.decision for event in queued_events(outbox)] == [GateAction.OPEN]

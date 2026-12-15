@@ -89,6 +89,8 @@ class GateFrameHandler:
             decision.action,
             decision.reason,
         )
-        open_if_decided(self._gate, decision)
-        queue_without_stopping(self._outbox, decision)
+        try:
+            open_if_decided(self._gate, decision)
+        finally:
+            queue_without_stopping(self._outbox, decision)
         return decision
