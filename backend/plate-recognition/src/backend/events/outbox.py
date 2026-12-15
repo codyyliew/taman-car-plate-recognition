@@ -13,10 +13,10 @@ from backend.events.outbound import (
     snapshot_for_upload,
 )
 from backend.gate_decisions import GateDecision
+from backend.owner_only_file import create_owner_only_file
 
 ROW_OVERHEAD_BYTES = 256
 MAX_FAILED_UPLOADS = 5
-OWNER_ONLY_MODE = 0o600
 
 
 def row_bytes(row: str) -> str:
@@ -207,11 +207,6 @@ def open_outbox_database(path: Path) -> sqlite3.Connection:
         for statement in CREATE_SCHEMA:
             connection.execute(statement)
     return connection
-
-
-def create_owner_only_file(path: Path) -> None:
-    path.touch(mode=OWNER_ONLY_MODE)
-    path.chmod(OWNER_ONLY_MODE)
 
 
 class SqliteEventOutbox:

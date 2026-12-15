@@ -1,5 +1,8 @@
 import json
+import os
 import sqlite3
+import stat
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -61,3 +64,37 @@ def test_stored_plates_that_are_not_a_list_of_strings_are_refused(tmp_path, stor
 
     with pytest.raises(ValidationError):
         SqliteAllowlistStore(path).load()
+
+
+def test_the_saved_allowlist_file_is_readable_only_by_its_owner(tmp_path):
+    path = tmp_path / "allowlist.sqlite3"
+    previous_umask = os.umask(0o022)
+    try:
+        SqliteAllowlistStore(path).save(AllowlistSnapshot(entity_tag='"v1"', plates=("ABC1234",)))
+    finally:
+        os.umask(previous_umask)
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_an_existing_world_readable_allowlist_file_is_tightened_on_the_next_connect(tmp_path):
+    path = tmp_path / "allowlist.sqlite3"
+    path.touch(mode=0o644)
+    path.chmod(0o644)
+
+    SqliteAllowlistStore(path).load()
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_an_allowlist_file_that_cannot_be_tightened_still_loads(tmp_path, monkeypatch):
+    path = tmp_path / "allowlist.sqlite3"
+    saved = AllowlistSnapshot(entity_tag='"v1"', plates=("ABC1234",))
+    SqliteAllowlistStore(path).save(saved)
+
+    def refuse_permission_change(self, mode, **kwargs):
+        raise PermissionError(1, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(Path, "chmod", refuse_permission_change)
+
+    assert SqliteAllowlistStore(path).load() == saved
