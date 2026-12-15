@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend import (
     allowlist,
+    audit_log,
     auth_routes,
     gate_devices,
     gates,
@@ -66,4 +67,5 @@ def create_app() -> FastAPI:
     app.include_router(gates.router)
     app.include_router(gate_devices.router)
     app.include_router(allowlist.router)
+    app.include_router(audit_log.router)
     return app

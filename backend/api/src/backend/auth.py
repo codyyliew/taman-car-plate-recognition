@@ -9,6 +9,7 @@ from fastapi import Cookie, Depends, HTTPException, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from backend.audit import act_as
 from backend.config import get_settings
 from backend.db import open_session
 from backend.schema import User, UserSession
@@ -99,7 +100,9 @@ def require_session_token(session: SessionToken = None) -> str:
 def require_user(
     database: DatabaseSession, token: Annotated[str, Depends(require_session_token)]
 ) -> User:
-    return find_signed_in_user(database, token)
+    signed_in = find_signed_in_user(database, token)
+    act_as(database, signed_in.id)
+    return signed_in
 
 
 SignedInUser = Annotated[User, Depends(require_user)]
