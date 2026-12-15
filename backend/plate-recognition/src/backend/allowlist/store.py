@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import TypeAdapter, ValidationError
 
 from backend.allowlist.snapshot import EMPTY_ALLOWLIST, AllowlistSnapshot
+from backend.private_files import create_owner_only_file
 
 CREATE_TABLE = (
     "CREATE TABLE IF NOT EXISTS allowlist ("
@@ -25,6 +26,7 @@ class SqliteAllowlistStore:
         self._path = path
 
     def _connect(self) -> sqlite3.Connection:
+        create_owner_only_file(self._path)
         connection = sqlite3.connect(self._path)
         connection.execute(CREATE_TABLE)
         return connection

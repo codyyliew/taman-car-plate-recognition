@@ -1,5 +1,9 @@
 import json
+import os
 import sqlite3
+import stat
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -61,3 +65,42 @@ def test_stored_plates_that_are_not_a_list_of_strings_are_refused(tmp_path, stor
 
     with pytest.raises(ValidationError):
         SqliteAllowlistStore(path).load()
+
+
+@pytest.fixture
+def usual_umask() -> Iterator[None]:
+    previous = os.umask(0o022)
+    yield
+    os.umask(previous)
+
+
+def file_mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+@pytest.mark.usefixtures("usual_umask")
+def test_a_saved_allowlist_is_readable_only_by_its_owner(tmp_path):
+    path = tmp_path / "allowlist.sqlite3"
+
+    SqliteAllowlistStore(path).save(AllowlistSnapshot(entity_tag='"v1"', plates=("WXY1234",)))
+
+    assert file_mode(path) == 0o600
+
+
+@pytest.mark.usefixtures("usual_umask")
+def test_loading_a_new_allowlist_creates_it_owner_only(tmp_path):
+    path = tmp_path / "allowlist.sqlite3"
+
+    SqliteAllowlistStore(path).load()
+
+    assert file_mode(path) == 0o600
+
+
+@pytest.mark.usefixtures("usual_umask")
+def test_an_existing_world_readable_allowlist_is_made_owner_only(tmp_path):
+    path = tmp_path / "allowlist.sqlite3"
+    SqliteAllowlistStore(path).save(AllowlistSnapshot(entity_tag='"v1"', plates=("WXY1234",)))
+    path.chmod(0o644)
+
+    assert SqliteAllowlistStore(path).load().plates == ("WXY1234",)
+    assert file_mode(path) == 0o600
