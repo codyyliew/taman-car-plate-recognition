@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.allowlist.snapshot import EMPTY_ALLOWLIST, AllowlistSnapshot
-from backend.allowlist.store import SqliteAllowlistStore
+from backend.allowlist.store import SqliteAllowlistStore, load_saved_or_empty
 
 
 @pytest.fixture
@@ -104,3 +104,17 @@ def test_an_existing_world_readable_allowlist_is_made_owner_only(tmp_path):
 
     assert SqliteAllowlistStore(path).load().plates == ("WXY1234",)
     assert file_mode(path) == 0o600
+
+
+@pytest.mark.usefixtures("usual_umask")
+def test_an_allowlist_owned_by_another_account_still_loads(tmp_path, monkeypatch):
+    path = tmp_path / "allowlist.sqlite3"
+    SqliteAllowlistStore(path).save(AllowlistSnapshot(entity_tag='"v1"', plates=("WXY1234",)))
+    path.chmod(0o666)
+
+    def refuse_chmod(_path: Path, _mode: int) -> None:
+        raise PermissionError("not the owner")
+
+    monkeypatch.setattr(Path, "chmod", refuse_chmod)
+
+    assert load_saved_or_empty(SqliteAllowlistStore(path)).plates == ("WXY1234",)
