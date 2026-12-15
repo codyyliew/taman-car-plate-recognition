@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from backend.device_events import EVENT_BODY_MAX_BYTES, SNAPSHOT_MAX_BYTES
 from backend.schema import Event
 
 JPEG = b"\xff\xd8\xff\xe0generated-test-bytes"
@@ -168,3 +169,29 @@ def test_unreadable_plate_is_stored_without_a_normalised_plate(
     assert client.post("/device/events", json=unreadable, headers=headers).status_code == 201
     [stored] = stored_events(migrated_database)
     assert (stored.plate_read, stored.plate_normalised, stored.snapshot_key) == ("??", None, None)
+
+
+def oversized_body() -> bytes:
+    return b'{"snapshot_jpeg": "' + b"A" * EVENT_BODY_MAX_BYTES + b'"}'
+
+
+def test_oversized_body_is_refused_before_authentication(
+    client: TestClient, migrated_database: Engine
+):
+    body = oversized_body()
+    sized = client.post("/device/events", content=body)
+    chunked = client.post("/device/events", content=iter([body[:1024], body[1024:]]))
+    assert (sized.status_code, chunked.status_code) == (413, 413)
+    assert event_count(migrated_database) == 0
+
+
+def test_largest_snapshot_still_fits_the_body_limit(
+    client: TestClient, migrated_database: Engine, snapshot_store: FakeSnapshotStore
+):
+    headers = as_device(gate_with_devices(client, migrated_database).keys[0])
+    largest = JPEG.ljust(SNAPSHOT_MAX_BYTES, b"\0")
+    response = client.post(
+        "/device/events", json=device_event(uuid.uuid4(), largest), headers=headers
+    )
+    assert response.status_code == 201
+    assert list(snapshot_store.saved.values()) == [largest]

@@ -16,6 +16,8 @@ from backend.snapshots import SnapshotStore, StoredSnapshots
 
 SNAPSHOT_MAX_BYTES = 5 * 1024 * 1024
 JPEG_START = b"\xff\xd8\xff"
+JSON_FIELDS_ALLOWANCE_BYTES = 64 * 1024
+EVENT_BODY_MAX_BYTES = 4 * -(-SNAPSHOT_MAX_BYTES // 3) + JSON_FIELDS_ALLOWANCE_BYTES
 
 EventDecision = Literal["open", "alert", "log"]
 MatchRule = Literal["exact", "look_alike", "ambiguous", "no_match"]
@@ -131,6 +133,7 @@ def insert_with_snapshot(
 @router.post(
     "/events",
     status_code=status.HTTP_201_CREATED,
+    max_body_size=EVENT_BODY_MAX_BYTES,
     responses={status.HTTP_200_OK: {"description": "event was already received"}},
 )
 def ingest_event(
