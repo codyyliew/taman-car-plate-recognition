@@ -1,0 +1,95 @@
+import logging
+import sqlite3
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Protocol
+
+import httpx
+from pydantic import ValidationError
+
+from backend.allowlist.client import ApiAllowlistClient, MissingEntityTagError
+from backend.allowlist.snapshot import AllowlistSnapshot
+from backend.allowlist.store import SqliteAllowlistStore
+from backend.plates.matching import PlateMatcher
+from backend.plates.normalise import InvalidPlateError
+
+logger = logging.getLogger("plate-recognition.allowlist")
+
+SYNC_FAILURES = (
+    httpx.HTTPError,
+    ValidationError,
+    MissingEntityTagError,
+    InvalidPlateError,
+    sqlite3.Error,
+)
+
+Clock = Callable[[], datetime]
+
+
+class StopSignal(Protocol):
+    def wait(self, timeout: float) -> bool: ...
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class LiveAllowlist:
+    def __init__(self, snapshot: AllowlistSnapshot) -> None:
+        self._current = (snapshot, PlateMatcher(snapshot.plates))
+
+    @property
+    def snapshot(self) -> AllowlistSnapshot:
+        return self._current[0]
+
+    @property
+    def matcher(self) -> PlateMatcher:
+        return self._current[1]
+
+    def replace(self, snapshot: AllowlistSnapshot) -> None:
+        self._current = (snapshot, PlateMatcher(snapshot.plates))
+
+
+class AllowlistSyncer:
+    def __init__(
+        self,
+        client: ApiAllowlistClient,
+        store: SqliteAllowlistStore,
+        live: LiveAllowlist,
+        clock: Clock = utc_now,
+    ) -> None:
+        self._client = client
+        self._store = store
+        self._live = live
+        self._clock = clock
+        self.last_synced_at: datetime | None = None
+
+    def _apply_if_changed(self, fetched: AllowlistSnapshot) -> None:
+        if fetched.entity_tag == self._live.snapshot.entity_tag:
+            return
+        self._live.replace(fetched)
+        self._store.save(fetched)
+
+    def sync_once(self) -> None:
+        try:
+            self._apply_if_changed(self._client.fetch(self._live.snapshot))
+        except SYNC_FAILURES as error:
+            logger.warning(
+                "allowlist sync failed (%s), deciding with the list last synced at %s",
+                type(error).__name__,
+                self.last_synced_at,
+            )
+            return
+        self.last_synced_at = self._clock()
+        logger.info(
+            "allowlist synced at %s: %d registered plates",
+            self.last_synced_at.isoformat(),
+            len(self._live.snapshot.plates),
+        )
+
+
+def run_allowlist_sync(syncer: AllowlistSyncer, interval_seconds: float, stop: StopSignal) -> None:
+    while True:
+        syncer.sync_once()
+        if stop.wait(interval_seconds):
+            return
