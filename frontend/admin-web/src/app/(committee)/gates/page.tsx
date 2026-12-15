@@ -1,5 +1,7 @@
-import { SectionPlaceholder } from "@/components/section-placeholder";
+import { GateDirectory } from "@/components/gates/gate-directory";
+import "../households/registry.css";
+import "./gates.css";
 
 export default function GatesPage() {
-  return <SectionPlaceholder title="Gates" summary="Each gate and its type will be shown here." />;
+  return <GateDirectory />;
 }
