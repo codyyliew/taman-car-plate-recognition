@@ -3,6 +3,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from backend.allowlist.snapshot import EMPTY_ALLOWLIST, AllowlistSnapshot
 
 CREATE_TABLE = (
@@ -11,6 +13,7 @@ CREATE_TABLE = (
 )
 SELECT_SNAPSHOT = "SELECT entity_tag, plates FROM allowlist WHERE id = 1"
 REPLACE_SNAPSHOT = "INSERT OR REPLACE INTO allowlist (id, entity_tag, plates) VALUES (1, ?, ?)"
+STORED_PLATES = TypeAdapter(tuple[str, ...])
 
 
 class SqliteAllowlistStore:
@@ -28,7 +31,7 @@ class SqliteAllowlistStore:
         if row is None:
             return EMPTY_ALLOWLIST
         entity_tag, plates = row
-        return AllowlistSnapshot(entity_tag=entity_tag, plates=tuple(json.loads(plates)))
+        return AllowlistSnapshot(entity_tag=entity_tag, plates=STORED_PLATES.validate_json(plates))
 
     def save(self, snapshot: AllowlistSnapshot) -> None:
         if snapshot.entity_tag is None:

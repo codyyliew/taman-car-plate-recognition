@@ -1,4 +1,8 @@
+import json
+import sqlite3
+
 import pytest
+from pydantic import ValidationError
 
 from backend.allowlist.snapshot import EMPTY_ALLOWLIST, AllowlistSnapshot
 from backend.allowlist.store import SqliteAllowlistStore
@@ -37,3 +41,23 @@ def test_saving_an_empty_allowlist_keeps_it_empty_with_its_version(store):
 def test_saving_a_list_that_did_not_come_from_the_api_is_refused(store):
     with pytest.raises(ValueError, match="entity tag"):
         store.save(EMPTY_ALLOWLIST)
+
+
+def write_stored_plates(path, stored_plates: str) -> None:
+    SqliteAllowlistStore(path).load()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT OR REPLACE INTO allowlist VALUES (1, ?, ?)", ('"tampered"', stored_plates)
+        )
+
+
+@pytest.mark.parametrize(
+    "stored_plates",
+    [json.dumps("WXY1234"), json.dumps([1234]), json.dumps({"plates": []}), "{{"],
+)
+def test_stored_plates_that_are_not_a_list_of_strings_are_refused(tmp_path, stored_plates):
+    path = tmp_path / "allowlist.sqlite3"
+    write_stored_plates(path, stored_plates)
+
+    with pytest.raises(ValidationError):
+        SqliteAllowlistStore(path).load()
