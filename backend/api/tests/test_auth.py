@@ -14,7 +14,7 @@ from backend.create_committee import main as create_committee_main
 from backend.schema import User, UserSession
 
 PUBLIC_ROUTES = {("GET", "/healthz"), ("POST", "/auth/login"), ("POST", "/auth/accept-invite")}
-GUARD_ROUTES = {("GET", "/auth/me"), ("POST", "/auth/logout")}
+GUARD_ROUTES = {("GET", "/auth/me"), ("POST", "/auth/logout"), ("GET", "/alerts/stream")}
 DEVICE_ROUTES = {("GET", "/device/allowlist"), ("POST", "/device/events")}
 
 

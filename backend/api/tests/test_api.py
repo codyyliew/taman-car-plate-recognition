@@ -37,3 +37,13 @@ def test_cors_allows_only_admin_web_origin():
 
 def preflight_headers(origin: str) -> dict[str, str]:
     return {"Origin": origin, "Access-Control-Request-Method": "GET"}
+
+
+def test_cors_preflight_allows_resuming_the_alert_stream():
+    resume_preflight = preflight_headers("http://admin.test") | {
+        "Access-Control-Request-Headers": "last-event-id"
+    }
+    with TestClient(create_app()) as client:
+        response = client.options("/alerts/stream", headers=resume_preflight)
+    assert response.status_code == 200
+    assert "last-event-id" in response.headers["access-control-allow-headers"].lower()

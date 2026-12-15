@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend import (
+    alerts,
     allowlist,
     audit_log,
     auth_routes,
@@ -61,7 +62,7 @@ def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
         allow_origins=[get_settings().admin_web_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["content-type"],
+        allow_headers=["content-type", "last-event-id"],
     )
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.include_router(router)
@@ -75,5 +76,6 @@ def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
     app.include_router(allowlist.router)
     app.include_router(device_events.router)
     app.include_router(events.router)
+    app.include_router(alerts.router)
     app.include_router(audit_log.router)
     return app
