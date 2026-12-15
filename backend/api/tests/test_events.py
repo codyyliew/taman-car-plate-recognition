@@ -85,6 +85,7 @@ def test_events_are_filtered_by_gate_decision_plate_and_date_range(
     }
     assert listed_days(committee, date_range) == ["2026-12-02"]
     assert listed_days(committee, {"limit": 1, "offset": 1}) == ["2026-12-02"]
+    assert listed_days(committee, {"offset": 2**63 - 1}) == []
 
 
 def test_invalid_event_filters_are_refused(client: TestClient, migrated_database: Engine):
@@ -94,6 +95,8 @@ def test_invalid_event_filters_are_refused(client: TestClient, migrated_database
         {"decision": "maybe"},
         {"occurred_from": "2026-12-02T00:00:00"},
         {"limit": 501},
+        {"offset": 2**63},
+        {"offset": 99999999999999999999},
     ):
         assert seeded.committee.get("/events", params=params).status_code == 422
 

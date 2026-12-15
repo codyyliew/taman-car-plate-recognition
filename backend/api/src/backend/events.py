@@ -9,7 +9,7 @@ from sqlalchemy import Select, select
 from backend.auth import DatabaseSession, require_committee
 from backend.device_events import EventDecision, MatchRule
 from backend.plates import normalise_plate
-from backend.registry_fields import DatabaseId, Plate
+from backend.registry_fields import LARGEST_DATABASE_ID, DatabaseId, Plate
 from backend.schema import Event
 from backend.snapshots import SnapshotStore, StoredSnapshots
 
@@ -25,7 +25,7 @@ class EventFilters(BaseModel):
     occurred_from: AwareDatetime | None = None
     occurred_before: AwareDatetime | None = None
     limit: int = Field(100, ge=1, le=500)
-    offset: int = Field(0, ge=0)
+    offset: int = Field(0, ge=0, le=LARGEST_DATABASE_ID)
 
 
 class EventView(BaseModel):
