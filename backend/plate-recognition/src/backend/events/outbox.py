@@ -1,7 +1,7 @@
 import logging
 import sqlite3
 import threading
-from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -23,70 +23,97 @@ CREATE_TABLE = (
     "id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, snapshot_jpeg BLOB, "
     "failed_uploads INTEGER NOT NULL DEFAULT 0, is_unreadable INTEGER NOT NULL DEFAULT 0)"
 )
-INSERT_EVENT = "INSERT INTO pending_events (event, snapshot_jpeg) VALUES (?, ?)"
+UPLOAD_ORDER = f"failed_uploads >= {MAX_FAILED_UPLOADS}, id"
+CREATE_UPLOAD_ORDER_INDEX = (
+    "CREATE INDEX IF NOT EXISTS pending_events_upload_order "
+    f"ON pending_events ({UPLOAD_ORDER}) WHERE is_unreadable = 0"
+)
+CREATE_SNAPSHOT_INDEX = (
+    "CREATE INDEX IF NOT EXISTS pending_events_with_snapshot "
+    "ON pending_events (id) WHERE snapshot_jpeg IS NOT NULL"
+)
+ROW_BYTES = "LENGTH(event) + COALESCE(LENGTH(snapshot_jpeg), 0) + " + str(ROW_OVERHEAD_BYTES)
+INSERT_EVENT = (
+    f"INSERT INTO pending_events (event, snapshot_jpeg) VALUES (?, ?) RETURNING {ROW_BYTES}"
+)
 SELECT_OLDEST = (
     "SELECT id, typeof(event), CAST(event AS BLOB), typeof(snapshot_jpeg), snapshot_jpeg "
-    "FROM pending_events WHERE is_unreadable = 0 "
-    "ORDER BY failed_uploads >= ?, id LIMIT 1"
+    f"FROM pending_events WHERE is_unreadable = 0 ORDER BY {UPLOAD_ORDER} LIMIT 1"
 )
 SET_ASIDE_UNREADABLE = "UPDATE pending_events SET is_unreadable = 1 WHERE id = ?"
-COUNT_FAILED_UPLOAD = "UPDATE pending_events SET failed_uploads = failed_uploads + 1 WHERE id = ?"
-SELECT_FAILED_UPLOADS = "SELECT failed_uploads FROM pending_events WHERE id = ?"
-DELETE_EVENT = "DELETE FROM pending_events WHERE id = ?"
-SELECT_USED_BYTES = (
-    "SELECT COALESCE(SUM(LENGTH(event) + COALESCE(LENGTH(snapshot_jpeg), 0) + ?), 0) "
-    "FROM pending_events"
+COUNT_FAILED_UPLOAD = (
+    "UPDATE pending_events SET failed_uploads = failed_uploads + 1 WHERE id = ? "
+    "RETURNING failed_uploads"
 )
-SELECT_SNAPSHOT_SIZES = (
+DELETE_EVENT = f"DELETE FROM pending_events WHERE id = ? RETURNING {ROW_BYTES}"
+DELETE_OLDEST_EVENT = (
+    "DELETE FROM pending_events WHERE id = (SELECT MIN(id) FROM pending_events) "
+    f"RETURNING {ROW_BYTES}"
+)
+SELECT_USED_BYTES = f"SELECT COALESCE(SUM({ROW_BYTES}), 0) FROM pending_events"
+SELECT_OLDEST_SNAPSHOT = (
     "SELECT id, LENGTH(snapshot_jpeg) FROM pending_events "
-    "WHERE snapshot_jpeg IS NOT NULL ORDER BY id"
-)
-SELECT_ROW_SIZES = (
-    "SELECT id, LENGTH(event) + COALESCE(LENGTH(snapshot_jpeg), 0) + ? "
-    "FROM pending_events ORDER BY id"
+    "WHERE snapshot_jpeg IS NOT NULL ORDER BY id LIMIT 1"
 )
 DROP_SNAPSHOT = "UPDATE pending_events SET snapshot_jpeg = NULL WHERE id = ?"
 
 logger = logging.getLogger("plate-recognition.events")
 
 
-def oldest_ids_covering(sizes: list[tuple[int, int]], excess_bytes: int) -> list[int]:
-    chosen: list[int] = []
-    for row_id, size in sizes:
-        if excess_bytes <= 0:
-            break
-        chosen.append(row_id)
-        excess_bytes -= size
-    return chosen
+def insert_event(
+    connection: sqlite3.Connection, event: OutboundEvent, snapshot_jpeg: bytes | None
+) -> int:
+    (row_bytes,) = connection.execute(
+        INSERT_EVENT, (event.model_dump_json(), snapshot_jpeg)
+    ).fetchone()
+    return row_bytes
 
 
-def excess_bytes(connection: sqlite3.Connection, max_bytes: int) -> int:
-    (used,) = connection.execute(SELECT_USED_BYTES, (ROW_OVERHEAD_BYTES,)).fetchone()
-    return used - max_bytes
+def drop_oldest_snapshot(connection: sqlite3.Connection) -> int:
+    row = connection.execute(SELECT_OLDEST_SNAPSHOT).fetchone()
+    if row is None:
+        return 0
+    row_id, snapshot_bytes = row
+    connection.execute(DROP_SNAPSHOT, (row_id,))
+    return snapshot_bytes
 
 
-def drop_oldest_snapshots(connection: sqlite3.Connection, max_bytes: int) -> int:
-    sizes = connection.execute(SELECT_SNAPSHOT_SIZES).fetchall()
-    row_ids = oldest_ids_covering(sizes, excess_bytes(connection, max_bytes))
-    connection.executemany(DROP_SNAPSHOT, [(row_id,) for row_id in row_ids])
-    return len(row_ids)
+def delete_event(connection: sqlite3.Connection, row_id: int) -> int:
+    row = connection.execute(DELETE_EVENT, (row_id,)).fetchone()
+    return 0 if row is None else row[0]
 
 
-def drop_oldest_events(connection: sqlite3.Connection, max_bytes: int) -> int:
-    sizes = connection.execute(SELECT_ROW_SIZES, (ROW_OVERHEAD_BYTES,)).fetchall()
-    row_ids = oldest_ids_covering(sizes, excess_bytes(connection, max_bytes))
-    connection.executemany(DELETE_EVENT, [(row_id,) for row_id in row_ids])
-    return len(row_ids)
+def drop_oldest_event(connection: sqlite3.Connection) -> int:
+    row = connection.execute(DELETE_OLDEST_EVENT).fetchone()
+    return 0 if row is None else row[0]
 
 
-def keep_within(connection: sqlite3.Connection, max_bytes: int) -> None:
-    dropped_snapshots = drop_oldest_snapshots(connection, max_bytes)
-    dropped_events = drop_oldest_events(connection, max_bytes)
-    if dropped_snapshots or dropped_events:
+@dataclass
+class OutboxEviction:
+    used_bytes: int
+    dropped_snapshots: int = 0
+    dropped_events: int = 0
+
+
+def evict_oldest_until_within(
+    connection: sqlite3.Connection, used_bytes: int, max_bytes: int
+) -> OutboxEviction:
+    eviction = OutboxEviction(used_bytes)
+    while eviction.used_bytes > max_bytes and (freed := drop_oldest_snapshot(connection)):
+        eviction.used_bytes -= freed
+        eviction.dropped_snapshots += 1
+    while eviction.used_bytes > max_bytes and (freed := drop_oldest_event(connection)):
+        eviction.used_bytes -= freed
+        eviction.dropped_events += 1
+    return eviction
+
+
+def log_eviction(eviction: OutboxEviction) -> None:
+    if eviction.dropped_snapshots or eviction.dropped_events:
         logger.error(
             "event outbox is full: dropped %d oldest snapshots and %d oldest events",
-            dropped_snapshots,
-            dropped_events,
+            eviction.dropped_snapshots,
+            eviction.dropped_events,
         )
 
 
@@ -123,9 +150,19 @@ def set_aside_unreadable(connection: sqlite3.Connection, row_id: int) -> None:
 
 
 def count_failed_upload(connection: sqlite3.Connection, row_id: int) -> int:
-    connection.execute(COUNT_FAILED_UPLOAD, (row_id,))
-    row = connection.execute(SELECT_FAILED_UPLOADS, (row_id,)).fetchone()
+    row = connection.execute(COUNT_FAILED_UPLOAD, (row_id,)).fetchone()
     return 0 if row is None else row[0]
+
+
+def open_outbox_database(path: Path) -> sqlite3.Connection:
+    create_owner_only_file(path)
+    connection = sqlite3.connect(path, check_same_thread=False)
+    connection.execute(ERASE_DELETED_CONTENT)
+    with connection:
+        connection.execute(CREATE_TABLE)
+        connection.execute(CREATE_UPLOAD_ORDER_INDEX)
+        connection.execute(CREATE_SNAPSHOT_INDEX)
+    return connection
 
 
 def create_owner_only_file(path: Path) -> None:
@@ -138,23 +175,34 @@ class SqliteEventOutbox:
         self._path = path
         self._max_bytes = max_bytes
         self._has_new_event = threading.Event()
+        self._lock = threading.Lock()
+        self._connection: sqlite3.Connection | None = None
+        self._used_bytes = 0
 
     def _connect(self) -> sqlite3.Connection:
-        create_owner_only_file(self._path)
-        connection = sqlite3.connect(self._path)
-        connection.execute(ERASE_DELETED_CONTENT)
-        connection.execute(CREATE_TABLE)
-        return connection
+        if self._connection is None:
+            self._connection = open_outbox_database(self._path)
+            (self._used_bytes,) = self._connection.execute(SELECT_USED_BYTES).fetchone()
+        return self._connection
 
     def add(self, event: OutboundEvent, snapshot_jpeg: bytes | None) -> None:
-        with closing(self._connect()) as connection, connection:
-            connection.execute(INSERT_EVENT, (event.model_dump_json(), snapshot_jpeg))
-            keep_within(connection, self._max_bytes)
+        with self._lock:
+            self._add_within_limit(event, snapshot_jpeg)
         self._has_new_event.set()
 
+    def _add_within_limit(self, event: OutboundEvent, snapshot_jpeg: bytes | None) -> None:
+        connection = self._connect()
+        with connection:
+            row_bytes = insert_event(connection, event, snapshot_jpeg)
+            eviction = evict_oldest_until_within(
+                connection, self._used_bytes + row_bytes, self._max_bytes
+            )
+        self._used_bytes = eviction.used_bytes
+        log_eviction(eviction)
+
     def oldest(self) -> PendingEvent | None:
-        with closing(self._connect()) as connection, connection:
-            while row := connection.execute(SELECT_OLDEST, (MAX_FAILED_UPLOADS,)).fetchone():
+        with self._lock, self._connect() as connection:
+            while row := connection.execute(SELECT_OLDEST).fetchone():
                 try:
                     return pending_from_row(row)
                 except ValueError:
@@ -162,7 +210,7 @@ class SqliteEventOutbox:
         return None
 
     def record_failed_upload(self, row_id: int) -> None:
-        with closing(self._connect()) as connection, connection:
+        with self._lock, self._connect() as connection:
             failed_uploads = count_failed_upload(connection, row_id)
         if failed_uploads == MAX_FAILED_UPLOADS:
             logger.error(
@@ -172,8 +220,10 @@ class SqliteEventOutbox:
             )
 
     def remove(self, row_id: int) -> None:
-        with closing(self._connect()) as connection, connection:
-            connection.execute(DELETE_EVENT, (row_id,))
+        with self._lock:
+            with self._connect() as connection:
+                freed = delete_event(connection, row_id)
+            self._used_bytes -= freed
 
     def wait_for_new_event(self, timeout_seconds: float) -> None:
         self._has_new_event.wait(timeout_seconds)
