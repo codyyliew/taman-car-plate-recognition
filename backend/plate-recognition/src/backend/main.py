@@ -3,6 +3,9 @@ import queue
 import threading
 from collections.abc import Callable, Sequence
 
+from backend.allowlist.client import ApiAllowlistClient, create_api_client
+from backend.allowlist.store import SqliteAllowlistStore, load_saved_or_empty
+from backend.allowlist.sync import AllowlistSyncer, LiveAllowlist, run_allowlist_sync
 from backend.camera import CameraSource, Frame, open_camera_source
 from backend.config import Settings, get_settings
 from backend.gates import ConfiguredGate, configure_gates, describe_gate
@@ -15,6 +18,21 @@ GateRunner = Callable[[ConfiguredGate], None]
 
 def build_startup_message(settings: Settings) -> str:
     return f"plate-recognition ready, api {settings.api_url}"
+
+
+def start_allowlist_sync(
+    settings: Settings, client: ApiAllowlistClient, stop: threading.Event
+) -> LiveAllowlist:
+    store = SqliteAllowlistStore(settings.allowlist_path)
+    live = LiveAllowlist(load_saved_or_empty(store))
+    syncer = AllowlistSyncer(client, store, live)
+    threading.Thread(
+        target=run_allowlist_sync,
+        args=(syncer, settings.allowlist_sync_interval_seconds, stop),
+        name="allowlist-sync",
+        daemon=True,
+    ).start()
+    return live
 
 
 def run_pipeline(source: CameraSource, handle_frame: FrameHandler) -> None:
@@ -66,6 +84,8 @@ def main() -> None:
     for gate in gates:
         logger.info(describe_gate(gate))
     logger.info(build_startup_message(settings))
+    api_client = ApiAllowlistClient(create_api_client(str(settings.api_url), settings.device_key))
+    start_allowlist_sync(settings, api_client, threading.Event())
     run_gates(gates)
 
 
