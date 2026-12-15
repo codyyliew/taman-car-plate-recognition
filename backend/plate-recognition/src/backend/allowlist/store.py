@@ -1,9 +1,10 @@
 import json
+import logging
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from backend.allowlist.snapshot import EMPTY_ALLOWLIST, AllowlistSnapshot
 
@@ -14,6 +15,9 @@ CREATE_TABLE = (
 SELECT_SNAPSHOT = "SELECT entity_tag, plates FROM allowlist WHERE id = 1"
 REPLACE_SNAPSHOT = "INSERT OR REPLACE INTO allowlist (id, entity_tag, plates) VALUES (1, ?, ?)"
 STORED_PLATES = TypeAdapter(tuple[str, ...])
+LOAD_FAILURES = (sqlite3.Error, OSError, ValidationError)
+
+logger = logging.getLogger("plate-recognition.allowlist")
 
 
 class SqliteAllowlistStore:
@@ -38,3 +42,14 @@ class SqliteAllowlistStore:
             raise ValueError("an allowlist without an entity tag did not come from the api")
         with closing(self._connect()) as connection, connection:
             connection.execute(REPLACE_SNAPSHOT, (snapshot.entity_tag, json.dumps(snapshot.plates)))
+
+
+def load_saved_or_empty(store: SqliteAllowlistStore) -> AllowlistSnapshot:
+    try:
+        return store.load()
+    except LOAD_FAILURES as error:
+        logger.error(
+            "could not load the saved allowlist (%s), starting with an empty list",
+            type(error).__name__,
+        )
+        return EMPTY_ALLOWLIST
