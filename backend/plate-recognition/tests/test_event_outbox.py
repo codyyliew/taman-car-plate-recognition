@@ -1,3 +1,4 @@
+import stat
 from datetime import datetime
 
 import pytest
@@ -132,3 +133,9 @@ def test_an_uploaded_snapshot_leaves_no_readable_bytes_in_the_outbox_file(tmp_pa
     drain(outbox)
 
     assert marker not in (tmp_path / "outbox.sqlite3").read_bytes()
+
+
+def test_the_outbox_file_is_readable_only_by_its_owner(tmp_path, outbox):
+    queue_decision(outbox, make_decision())
+
+    assert stat.S_IMODE((tmp_path / "outbox.sqlite3").stat().st_mode) == 0o600
