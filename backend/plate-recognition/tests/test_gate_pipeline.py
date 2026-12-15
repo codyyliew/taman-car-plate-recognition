@@ -14,7 +14,7 @@ from backend.events.outbox import SqliteEventOutbox
 from backend.gate_pipeline import GateFrameHandler
 from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate, configure_gates
-from backend.plate_reader import Frame
+from backend.plate_reader import Frame, PlateRead, UnreadableFrameError
 
 REGISTERED_PLATE = "WXY1234"
 UNREGISTERED_PLATE = "QAA9999"
@@ -187,3 +187,27 @@ def test_a_failed_open_still_queues_its_event(gates_by_id, allowlist, outbox):
         drive_one_pass(gate, REGISTERED_PLATE, allowlist, outbox)
 
     assert [event.event.decision for event in queued_events(outbox)] == [GateAction.OPEN]
+
+
+class OneBadFrameReader(ScriptedReader):
+    def __init__(self, plate_text: str) -> None:
+        super().__init__(plate_text)
+        self.frames_seen = 0
+
+    def read(self, frame: Frame) -> list[PlateRead]:
+        self.frames_seen += 1
+        if self.frames_seen == 1:
+            raise UnreadableFrameError("grayscale frame")
+        return super().read(frame)
+
+
+def test_an_unreadable_frame_is_skipped_and_the_gate_keeps_deciding(gates_by_id, allowlist, outbox):
+    resident = gates_by_id["resident-main"]
+    handler = GateFrameHandler(
+        resident, OneBadFrameReader(REGISTERED_PLATE), allowlist, outbox, SteppingClock()
+    )
+
+    for _ in range(FRAMES_PER_PASS + 1):
+        handler(camera_frame())
+
+    assert pulses_of(resident) == [1000]

@@ -12,7 +12,7 @@ from backend.events.outbox import SqliteEventOutbox, queue_decision
 from backend.gate_decisions import GateDecision, VehicleRead, decide_gate_action
 from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate
-from backend.plate_reader import PlateReader
+from backend.plate_reader import PlateReader, UnreadableFrameError
 from backend.plates.vehicle_pass import FrameReads, PlatePassVoter, VehiclePass
 
 logger = logging.getLogger("plate-recognition.gate")
@@ -76,7 +76,12 @@ class GateFrameHandler:
         self._voter = PlatePassVoter()
 
     def __call__(self, frame: Frame) -> None:
-        frame_reads = FrameReads(self._clock(), frame, self._reader.read(frame))
+        try:
+            plate_reads = self._reader.read(frame)
+        except UnreadableFrameError:
+            logger.warning("gate %s skipped a frame it could not read", self._gate.config.id)
+            return
+        frame_reads = FrameReads(self._clock(), frame, plate_reads)
         for vehicle_pass in self._voter.observe(frame_reads):
             self.decide_and_act(read_from_pass(vehicle_pass))
 
