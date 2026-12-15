@@ -54,6 +54,13 @@ def migrated_database(empty_database: Engine) -> Engine:
 
 
 @pytest.fixture
+def client(migrated_database: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
+    with TestClient(create_app()) as test_client:
+        yield test_client
+
+
+@pytest.fixture
 def committee_client(
     migrated_database: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
