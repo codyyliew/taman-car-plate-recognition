@@ -8,6 +8,7 @@ from backend.gate_config import GateConfig
 from backend.gate_decisions import (
     MIN_CONFIDENCE_TO_TRUST_MATCH,
     DecisionReason,
+    NaiveReadTimeError,
     VehicleRead,
     decide_gate_action,
 )
@@ -196,3 +197,8 @@ def test_a_decision_repr_never_includes_the_snapshot(gates_by_type, matcher):
 
     assert "jpeg" not in repr(decision)
     assert "jpeg" not in repr(read_plate(REGISTERED_PLATE, 1.0))
+
+
+def test_a_read_without_a_time_zone_is_refused_before_it_reaches_a_decision():
+    with pytest.raises(NaiveReadTimeError):
+        VehicleRead(REGISTERED_PLATE, CONFIDENT, SNAPSHOT, datetime(2026, 12, 13, 7, 0))
