@@ -18,6 +18,7 @@ from backend.gate_decisions import GateDecision
 ROW_OVERHEAD_BYTES = 256
 MAX_FAILED_UPLOADS = 5
 
+ERASE_DELETED_CONTENT = "PRAGMA secure_delete = ON"
 CREATE_TABLE = (
     "CREATE TABLE IF NOT EXISTS pending_events ("
     "id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, snapshot_jpeg BLOB, "
@@ -113,6 +114,7 @@ class SqliteEventOutbox:
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self._path)
+        connection.execute(ERASE_DELETED_CONTENT)
         connection.execute(CREATE_TABLE)
         return connection
 

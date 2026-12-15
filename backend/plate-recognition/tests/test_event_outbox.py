@@ -123,3 +123,12 @@ def test_outbox_disk_use_stays_bounded_while_offline(tmp_path):
 
     assert path.stat().st_size < 2 * max_bytes
     assert drain(outbox)[-1].snapshot_jpeg is not None
+
+
+def test_an_uploaded_snapshot_leaves_no_readable_bytes_in_the_outbox_file(tmp_path, outbox):
+    marker = b"private-vehicle-snapshot-marker" * 64
+    queue_decision(outbox, make_decision(snapshot_jpeg=b"\xff\xd8\xff" + marker))
+
+    drain(outbox)
+
+    assert marker not in (tmp_path / "outbox.sqlite3").read_bytes()
