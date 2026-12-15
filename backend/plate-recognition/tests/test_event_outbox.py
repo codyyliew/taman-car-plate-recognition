@@ -20,14 +20,14 @@ def outbox(tmp_path) -> SqliteEventOutbox:
 
 def drain(outbox: SqliteEventOutbox) -> list[PendingEvent]:
     drained: list[PendingEvent] = []
-    while (pending := outbox.oldest()) is not None:
-        drained.append(pending)
-        outbox.remove(pending.row_id)
+    while batch := outbox.oldest():
+        drained.extend(batch)
+        outbox.remove([pending.row_id for pending in batch])
     return drained
 
 
 def test_an_empty_outbox_has_nothing_pending(outbox):
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def test_a_queued_decision_becomes_an_event_with_its_snapshot(outbox):
@@ -87,7 +87,7 @@ def test_control_characters_are_stripped_from_the_plate_read(outbox):
 def test_a_decision_without_a_timezone_is_refused(outbox):
     with pytest.raises(ValidationError):
         queue_decision(outbox, make_decision(decided_at=datetime(2026, 12, 13, 7, 0)))
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def snapshot_of(size: int) -> bytes:

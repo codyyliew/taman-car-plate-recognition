@@ -1,6 +1,7 @@
 import logging
 import sqlite3
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -38,7 +39,7 @@ INSERT_EVENT = (
 )
 SELECT_OLDEST = (
     "SELECT id, typeof(event), CAST(event AS BLOB), typeof(snapshot_jpeg), snapshot_jpeg "
-    f"FROM pending_events WHERE is_unreadable = 0 ORDER BY {UPLOAD_ORDER} LIMIT 1"
+    f"FROM pending_events WHERE is_unreadable = 0 ORDER BY {UPLOAD_ORDER} LIMIT ?"
 )
 SET_ASIDE_UNREADABLE = "UPDATE pending_events SET is_unreadable = 1 WHERE id = ?"
 COUNT_FAILED_UPLOAD = (
@@ -149,6 +150,18 @@ def set_aside_unreadable(connection: sqlite3.Connection, row_id: int) -> None:
     logger.error("queued event row %d is unreadable, kept aside and not uploaded", row_id)
 
 
+def readable_or_set_aside(
+    connection: sqlite3.Connection, rows: list[tuple[int, str, bytes, str, object]]
+) -> list[PendingEvent]:
+    readable: list[PendingEvent] = []
+    for row in rows:
+        try:
+            readable.append(pending_from_row(row))
+        except ValueError:
+            set_aside_unreadable(connection, row[0])
+    return readable
+
+
 def count_failed_upload(connection: sqlite3.Connection, row_id: int) -> int:
     row = connection.execute(COUNT_FAILED_UPLOAD, (row_id,)).fetchone()
     return 0 if row is None else row[0]
@@ -200,14 +213,12 @@ class SqliteEventOutbox:
         self._used_bytes = eviction.used_bytes
         log_eviction(eviction)
 
-    def oldest(self) -> PendingEvent | None:
+    def oldest(self, limit: int = 1) -> list[PendingEvent]:
         with self._lock, self._connect() as connection:
-            while row := connection.execute(SELECT_OLDEST).fetchone():
-                try:
-                    return pending_from_row(row)
-                except ValueError:
-                    set_aside_unreadable(connection, row[0])
-        return None
+            while rows := connection.execute(SELECT_OLDEST, (limit,)).fetchall():
+                if readable := readable_or_set_aside(connection, rows):
+                    return readable
+        return []
 
     def record_failed_upload(self, row_id: int) -> None:
         with self._lock, self._connect() as connection:
@@ -219,10 +230,10 @@ class SqliteEventOutbox:
                 failed_uploads,
             )
 
-    def remove(self, row_id: int) -> None:
+    def remove(self, row_ids: Sequence[int]) -> None:
         with self._lock:
             with self._connect() as connection:
-                freed = delete_event(connection, row_id)
+                freed = sum(delete_event(connection, row_id) for row_id in row_ids)
             self._used_bytes -= freed
 
     def wait_for_new_event(self, timeout_seconds: float) -> None:

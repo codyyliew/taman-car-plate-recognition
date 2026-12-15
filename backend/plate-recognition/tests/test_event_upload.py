@@ -43,7 +43,7 @@ def test_events_created_offline_reach_the_admin_log_once_after_reconnect(outbox,
 
     assert list(api.admin_log) == event_ids
     assert api.snapshots == dict.fromkeys(event_ids, SNAPSHOT_JPEG)
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def test_events_queued_before_a_restart_upload_after_it(tmp_path, outbox, api):
@@ -67,7 +67,7 @@ def test_a_retry_after_a_lost_response_does_not_duplicate_the_event(outbox, api,
 
     assert api.received_event_ids == [event_id, event_id]
     assert list(api.admin_log) == [event_id]
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def test_an_event_the_api_refuses_for_good_does_not_hold_up_later_events(outbox, api, uploader):
@@ -78,7 +78,7 @@ def test_an_event_the_api_refuses_for_good_does_not_hold_up_later_events(outbox,
     uploader.upload_pending()
 
     assert list(api.admin_log) == [later]
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 @pytest.mark.parametrize("status", [400, 404, 405, 409, 413, 500])
@@ -120,7 +120,7 @@ def test_an_unreadable_queued_event_is_kept_aside_and_later_events_upload(
     uploader.upload_pending()
 
     assert list(api.admin_log) == [later]
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
     assert queued_row_count(tmp_path / "outbox.sqlite3") == 1
 
 
@@ -140,7 +140,7 @@ def test_an_event_the_api_keeps_failing_moves_behind_later_events_until_it_uploa
     uploader.upload_pending()
 
     assert list(api.admin_log) == [later, stuck]
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def test_events_stay_queued_while_the_device_key_is_refused(outbox, api):
