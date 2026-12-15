@@ -5,8 +5,10 @@ from events_api import FakeEventsApi, event_client_for
 from outbox_events import SNAPSHOT_JPEG, make_decision
 from test_allowlist_startup import wait_until
 
+from backend.config import get_settings
 from backend.events.outbox import SqliteEventOutbox, queue_decision
 from backend.events.upload import EventUploader, run_event_upload
+from backend.main import start_event_upload
 
 MAX_BYTES = 10 * 1024 * 1024
 
@@ -101,3 +103,16 @@ def test_the_background_upload_sends_a_new_event_without_waiting_for_the_retry(o
 
     assert is_uploaded
     assert not worker.is_alive()
+
+
+def test_startup_uploads_events_left_queued_by_the_last_run(service_environment, tmp_path, api):
+    path = tmp_path / "outbox.sqlite3"
+    service_environment.setenv("EVENT_OUTBOX_PATH", str(path))
+    event_id = str(queue_decision(SqliteEventOutbox(path, MAX_BYTES), make_decision()))
+    stop = threading.Event()
+
+    start_event_upload(get_settings(), event_client_for(api), stop)
+    is_uploaded = wait_until(lambda: event_id in api.admin_log)
+    stop.set()
+
+    assert is_uploaded

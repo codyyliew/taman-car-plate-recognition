@@ -61,3 +61,29 @@ def test_settings_refuse_an_interval_that_is_not_positive(monkeypatch, interval)
 
     with pytest.raises(ValidationError):
         get_settings()
+
+
+def test_event_outbox_defaults_to_a_local_file_capped_at_one_gibibyte(monkeypatch):
+    monkeypatch.delenv("EVENT_OUTBOX_PATH", raising=False)
+    monkeypatch.delenv("EVENT_OUTBOX_MAX_BYTES", raising=False)
+    settings = get_settings()
+
+    assert settings.event_outbox_path == Path("event-outbox.sqlite3")
+    assert settings.event_outbox_max_bytes == 1024 * 1024 * 1024
+
+
+def test_event_outbox_is_configured_by_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("EVENT_OUTBOX_PATH", str(tmp_path / "events.sqlite3"))
+    monkeypatch.setenv("EVENT_OUTBOX_MAX_BYTES", "5000000")
+    settings = get_settings()
+
+    assert settings.event_outbox_path == tmp_path / "events.sqlite3"
+    assert settings.event_outbox_max_bytes == 5_000_000
+
+
+@pytest.mark.parametrize("max_bytes", ["0", "-1", "lots"])
+def test_settings_refuse_an_outbox_cap_that_is_not_positive(monkeypatch, max_bytes):
+    monkeypatch.setenv("EVENT_OUTBOX_MAX_BYTES", max_bytes)
+
+    with pytest.raises(ValidationError):
+        get_settings()
