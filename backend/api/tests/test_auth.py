@@ -15,7 +15,7 @@ from backend.schema import User, UserSession
 
 PUBLIC_ROUTES = {("GET", "/healthz"), ("POST", "/auth/login"), ("POST", "/auth/accept-invite")}
 GUARD_ROUTES = {("GET", "/auth/me"), ("POST", "/auth/logout")}
-DEVICE_ROUTES = {("GET", "/device/allowlist")}
+DEVICE_ROUTES = {("GET", "/device/allowlist"), ("POST", "/device/events")}
 
 
 def every_route(client: TestClient) -> list[tuple[str, str]]:

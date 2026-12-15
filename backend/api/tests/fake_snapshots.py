@@ -1,11 +1,18 @@
+from collections.abc import Callable
 from datetime import timedelta
+
+
+def do_nothing() -> None:
+    return None
 
 
 class FakeSnapshotStore:
     def __init__(self) -> None:
         self.saved: dict[str, bytes] = {}
+        self.before_save: Callable[[], object] = do_nothing
 
     def save(self, key: str, jpeg: bytes) -> None:
+        self.before_save()
         self.saved[key] = jpeg
 
     def signed_url_for(self, key: str, lifetime: timedelta) -> str:
