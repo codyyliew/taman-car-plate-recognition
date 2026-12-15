@@ -112,9 +112,17 @@ def test_an_allowlist_owned_by_another_account_still_loads(tmp_path, monkeypatch
     SqliteAllowlistStore(path).save(AllowlistSnapshot(entity_tag='"v1"', plates=("WXY1234",)))
     path.chmod(0o666)
 
+    touch_as_owner = Path.touch
+
     def refuse_chmod(_path: Path, _mode: int) -> None:
         raise PermissionError("not the owner")
 
+    def touch_as_another_account(path: Path, mode: int = 0o666, exist_ok: bool = True) -> None:
+        if path.exists() and exist_ok:
+            raise PermissionError("not the owner")
+        touch_as_owner(path, mode, exist_ok)
+
     monkeypatch.setattr(Path, "chmod", refuse_chmod)
+    monkeypatch.setattr(Path, "touch", touch_as_another_account)
 
     assert load_saved_or_empty(SqliteAllowlistStore(path)).plates == ("WXY1234",)

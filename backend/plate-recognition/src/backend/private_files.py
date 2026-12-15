@@ -1,5 +1,6 @@
 import logging
 import stat
+from contextlib import suppress
 from pathlib import Path
 
 OWNER_ONLY_MODE = 0o600
@@ -12,7 +13,8 @@ def is_owner_only(path: Path) -> bool:
 
 
 def create_owner_only_file(path: Path) -> None:
-    path.touch(mode=OWNER_ONLY_MODE)
+    with suppress(FileExistsError):
+        path.touch(mode=OWNER_ONLY_MODE, exist_ok=False)
     if is_owner_only(path):
         return
     try:
