@@ -71,9 +71,11 @@ class GateWatcher:
         decision = decide_gate_action(
             self._gate, self._allowlist.matcher, to_vehicle_read(vehicle_pass)
         )
-        if decision.action == GateAction.OPEN:
-            self._gate.actuator.open(GATE_OPEN_PULSE_MS)
-        queue_decision(self._outbox, decision)
+        try:
+            if decision.action == GateAction.OPEN:
+                self._gate.actuator.open(GATE_OPEN_PULSE_MS)
+        finally:
+            queue_decision(self._outbox, decision)
         logger.info(
             "gate %s: %s -> %s (%s)",
             decision.gate_id,

@@ -169,3 +169,19 @@ def test_the_gate_decides_and_opens_with_the_network_down_and_keeps_the_event_qu
 
     assert gate.actuator.pulses_ms == [GATE_OPEN_PULSE_MS]
     assert [event.decision for event in queued_events(outbox)] == [GateAction.OPEN]
+
+
+class BrokenActuator:
+    def open(self, pulse_ms: int) -> None:
+        raise OSError("relay offline")
+
+
+def test_a_failing_actuator_still_queues_the_decision_before_the_gate_stops(
+    gates_by_type, allowlist, outbox
+):
+    gate = dataclasses.replace(gates_by_type[GateType.RESIDENT], actuator=BrokenActuator())
+
+    with pytest.raises(OSError, match="relay offline"):
+        watch_one_pass(gate, REGISTERED_PLATE, allowlist, outbox)
+
+    assert [event.decision for event in queued_events(outbox)] == [GateAction.OPEN]
