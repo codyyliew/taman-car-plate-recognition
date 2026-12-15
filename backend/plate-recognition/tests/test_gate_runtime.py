@@ -250,3 +250,19 @@ def test_a_raising_actuator_neither_drops_the_decision_nor_stops_the_gate(
     queued = drain_when_queued(outbox, 2)
     assert [pending.event.plate_read for pending in queued] == [REGISTERED, OTHER_REGISTERED]
     assert {pending.event.decision for pending in queued} == {GateAction.OPEN}
+
+
+def test_each_gate_opens_its_own_configured_camera(service_environment, outbox):
+    gates = configure_gates(get_settings().gates)
+    opened_cameras: list[CameraConfig] = []
+
+    def open_recorded_camera(config: CameraConfig) -> CameraSource:
+        opened_cameras.append(config)
+        return FakeCamera(0)
+
+    runtime = replace(runtime_for([], outbox), open_camera=open_recorded_camera)
+
+    run_gates(gates, run=runtime.run)
+
+    assert set(opened_cameras) == {gate.config.camera for gate in gates}
+    assert len(opened_cameras) == len(gates)
