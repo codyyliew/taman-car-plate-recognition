@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, event, select, update
+from sqlalchemy import Engine, delete, event, insert, select, update
 from sqlalchemy.orm import Session
 
 from backend.audit import (
@@ -8,6 +8,7 @@ from backend.audit import (
     AUDITED_FIELDS,
     UnauditedWriteError,
     act_as,
+    fingerprint,
     start_audit_trail,
 )
 from backend.create_committee import main as create_committee_main
@@ -113,7 +114,12 @@ def test_gate_and_device_writes_are_logged(migrated_database: Engine):
         ("gates", actor),
         ("gate_devices", actor),
     ]
-    assert entries[1].after == {"gate_id": gate_id, "name": "Pi", "revoked_at": None}
+    assert entries[1].after == {
+        "gate_id": gate_id,
+        "name": "Pi",
+        "revoked_at": None,
+        "key_fingerprint": fingerprint("secret-hash"),
+    }
 
 
 def add_committee_actor(engine: Engine) -> int:
@@ -186,10 +192,11 @@ def test_device_revoke_is_logged_with_actor(
     device_entries = [
         e for e in audit_entries(migrated_database) if e.entity_type == "gate_devices"
     ]
-    assert [e.action for e in device_entries] == ["create", "update"]
-    assert device_entries[1].actor_user_id == committee_id(migrated_database)
-    assert device_entries[1].before["revoked_at"] is None
-    assert device_entries[1].after["revoked_at"] is not None
+    assert [e.action for e in device_entries] == ["create", "update", "update"]
+    revocation = device_entries[-1]
+    assert revocation.actor_user_id == committee_id(migrated_database)
+    assert revocation.before["revoked_at"] is None
+    assert revocation.after["revoked_at"] is not None
 
 
 def test_bulk_write_to_an_audited_table_is_refused(migrated_database: Engine):
@@ -199,4 +206,27 @@ def test_bulk_write_to_an_audited_table_is_refused(migrated_database: Engine):
             database.execute(update(Household).values(unit="X"))
         with pytest.raises(UnauditedWriteError):
             database.execute(delete(GateDevice))
+        with pytest.raises(UnauditedWriteError):
+            database.execute(update(Household.__table__).values(unit="X"))
+        with pytest.raises(UnauditedWriteError):
+            database.execute(insert(Household).values(unit="X"))
         database.execute(delete(UserSession))
+
+
+def test_device_key_rotation_is_logged_without_the_key(
+    committee_client: TestClient, migrated_database: Engine
+):
+    gate = committee_client.post("/gates", json={"name": "Main", "type": "resident"}).json()
+    created = committee_client.post("/gate-devices", json={"gate_id": gate["id"], "name": "Pi"})
+    device_id = created.json()["device"]["id"]
+    rotated = committee_client.post(f"/gate-devices/{device_id}/rotate").json()
+    entries = [e for e in audit_entries(migrated_database) if e.entity_type == "gate_devices"]
+    assert [e.action for e in entries] == ["create", "update"]
+    rotation = entries[1]
+    assert rotation.before["key_fingerprint"] != rotation.after["key_fingerprint"]
+    with Session(migrated_database) as database:
+        stored_hash = database.get(GateDevice, device_id).key_hash
+    logged = str(rotation.before) + str(rotation.after)
+    assert rotated["key"] not in logged
+    assert created.json()["key"] not in logged
+    assert stored_hash not in logged

@@ -1,3 +1,4 @@
+import hashlib
 from collections.abc import Callable
 from datetime import datetime
 from typing import Literal
@@ -21,6 +22,12 @@ AUDITED_FIELDS: dict[type[Base], tuple[str, ...]] = {
     User: ("email", "display_name", "role", "disabled_at"),
 }
 
+FINGERPRINTED_FIELDS: dict[type[Base], dict[str, str]] = {
+    GateDevice: {"key_fingerprint": "key_hash"},
+}
+
+AUDITED_TABLES = frozenset(audited.__table__ for audited in AUDITED_FIELDS)
+
 
 class UnauditedWriteError(RuntimeError):
     pass
@@ -38,17 +45,29 @@ def storable(value: object) -> AuditValue:
     raise TypeError(f"cannot audit a value of type {type(value).__name__}")
 
 
+def fingerprint(secret: object) -> str:
+    return hashlib.sha256(str(secret).encode()).hexdigest()[:12]
+
+
 def current_values(target: Base) -> AuditSnapshot:
-    return {name: storable(getattr(target, name)) for name in AUDITED_FIELDS[type(target)]}
+    plain = {name: storable(getattr(target, name)) for name in AUDITED_FIELDS[type(target)]}
+    fingerprinted = FINGERPRINTED_FIELDS.get(type(target), {})
+    return plain | {
+        label: fingerprint(getattr(target, name)) for label, name in fingerprinted.items()
+    }
 
 
 def previous_values(target: Base) -> AuditSnapshot:
     state = inspect(target)
     previous = current_values(target)
-    for name in previous:
+    for name in AUDITED_FIELDS[type(target)]:
         replaced = state.attrs[name].history.deleted
         if replaced:
             previous[name] = storable(replaced[0])
+    for label, name in FINGERPRINTED_FIELDS.get(type(target), {}).items():
+        replaced = state.attrs[name].history.deleted
+        if replaced:
+            previous[label] = fingerprint(replaced[0])
     return previous
 
 
@@ -113,14 +132,11 @@ def load_previous_value_on_change(attribute: object) -> None:
 
 
 def refuse_bulk_write_to_audited_table(state: ORMExecuteState) -> None:
-    is_bulk_write = state.is_update or state.is_delete
-    if (
-        is_bulk_write
-        and state.bind_mapper is not None
-        and state.bind_mapper.class_ in AUDITED_FIELDS
-    ):
+    is_bulk_write = state.is_update or state.is_delete or state.is_insert
+    written_table = getattr(state.statement, "table", None)
+    if is_bulk_write and written_table in AUDITED_TABLES:
         raise UnauditedWriteError(
-            f"bulk writes to {state.bind_mapper.local_table.name} skip the audit trail; "
+            f"bulk writes to {written_table.name} skip the audit trail; "
             "change the loaded rows instead"
         )
 
@@ -130,5 +146,5 @@ def start_audit_trail() -> None:
     for audited, field_names in AUDITED_FIELDS.items():
         for event_name, listener in AUDIT_LISTENERS.items():
             listen_once(audited, event_name, listener)
-        for name in field_names:
+        for name in (*field_names, *FINGERPRINTED_FIELDS.get(audited, {}).values()):
             load_previous_value_on_change(getattr(audited, name))
