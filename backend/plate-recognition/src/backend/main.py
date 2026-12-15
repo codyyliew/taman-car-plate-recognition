@@ -8,6 +8,8 @@ from backend.allowlist.store import SqliteAllowlistStore, load_saved_or_empty
 from backend.allowlist.sync import AllowlistSyncer, LiveAllowlist, run_allowlist_sync
 from backend.camera import CameraSource, Frame, open_camera_source
 from backend.config import Settings, get_settings
+from backend.events.outbox import SqliteEventOutbox
+from backend.events.upload import ApiEventClient, EventUploader, run_event_upload
 from backend.gates import ConfiguredGate, configure_gates, describe_gate
 
 logger = logging.getLogger("plate-recognition")
@@ -33,6 +35,19 @@ def start_allowlist_sync(
         daemon=True,
     ).start()
     return live
+
+
+def start_event_upload(
+    settings: Settings, client: ApiEventClient, stop: threading.Event
+) -> SqliteEventOutbox:
+    outbox = SqliteEventOutbox(settings.event_outbox_path, settings.event_outbox_max_bytes)
+    threading.Thread(
+        target=run_event_upload,
+        args=(EventUploader(outbox, client), outbox, stop),
+        name="event-upload",
+        daemon=True,
+    ).start()
+    return outbox
 
 
 def run_pipeline(source: CameraSource, handle_frame: FrameHandler) -> None:
@@ -86,6 +101,8 @@ def main() -> None:
     logger.info(build_startup_message(settings))
     api_client = ApiAllowlistClient(create_api_client(str(settings.api_url), settings.device_key))
     start_allowlist_sync(settings, api_client, threading.Event())
+    event_client = ApiEventClient(create_api_client(str(settings.api_url), settings.device_key))
+    start_event_upload(settings, event_client, threading.Event())
     run_gates(gates)
 
 
