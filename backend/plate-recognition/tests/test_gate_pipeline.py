@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fakes import RecordingActuator, ScriptedReader
 
 from backend.allowlist.snapshot import AllowlistSnapshot
 from backend.allowlist.sync import LiveAllowlist
@@ -13,30 +14,13 @@ from backend.events.outbox import SqliteEventOutbox
 from backend.gate_pipeline import GateFrameHandler
 from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate, configure_gates
-from backend.plate_reader import BoundingBox, Frame, PlateRead
+from backend.plate_reader import Frame
 
 REGISTERED_PLATE = "WXY1234"
 UNREGISTERED_PLATE = "QAA9999"
-PLATE_BOX = BoundingBox(x1=200, y1=300, x2=300, y2=340)
 FRAMES_PER_PASS = 3
 FRAME_INTERVAL_SECONDS = 0.2
 START_TIME = 1_797_000_000.0
-
-
-class RecordingActuator:
-    def __init__(self) -> None:
-        self.pulses: list[int] = []
-
-    def open(self, pulse_ms: int) -> None:
-        self.pulses.append(pulse_ms)
-
-
-class ScriptedReader:
-    def __init__(self, plate_text: str) -> None:
-        self._plate_text = plate_text
-
-    def read(self, frame: Frame) -> list[PlateRead]:
-        return [PlateRead(text=self._plate_text, confidence=0.97, bounding_box=PLATE_BOX)]
 
 
 class SteppingClock:

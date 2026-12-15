@@ -1,8 +1,10 @@
 import numpy as np
 
 from backend.camera import Frame
+from backend.plate_reader import BoundingBox, PlateRead
 
 FRAME_SIZE = (32, 24)
+PLATE_BOX = BoundingBox(x1=200, y1=300, x2=300, y2=340)
 
 
 def make_frame(brightness: int) -> Frame:
@@ -33,3 +35,19 @@ class FakeCaptureFactory:
         capture = FakeCapture(next(self._frames_per_connection, []))
         self.captures.append(capture)
         return capture
+
+
+class RecordingActuator:
+    def __init__(self) -> None:
+        self.pulses: list[int] = []
+
+    def open(self, pulse_ms: int) -> None:
+        self.pulses.append(pulse_ms)
+
+
+class ScriptedReader:
+    def __init__(self, plate_text: str) -> None:
+        self._plate_text = plate_text
+
+    def read(self, frame: Frame) -> list[PlateRead]:
+        return [PlateRead(text=self._plate_text, confidence=0.97, bounding_box=PLATE_BOX)]

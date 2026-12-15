@@ -2,6 +2,7 @@ import logging
 import queue
 import threading
 from collections.abc import Callable, Sequence
+from functools import partial
 
 from backend.allowlist.client import ApiAllowlistClient, create_api_client
 from backend.allowlist.store import SqliteAllowlistStore, load_saved_or_empty
@@ -10,12 +11,17 @@ from backend.camera import CameraSource, Frame, open_camera_source
 from backend.config import Settings, get_settings
 from backend.events.outbox import SqliteEventOutbox
 from backend.events.upload import ApiEventClient, EventUploader, run_event_upload
+from backend.gate_config import CameraSource as CameraConfig
+from backend.gate_pipeline import GateFrameHandler
 from backend.gates import ConfiguredGate, configure_gates, describe_gate
+from backend.plate_reader import PlateReader, create_fast_alpr_reader
 
 logger = logging.getLogger("plate-recognition")
 
 FrameHandler = Callable[[Frame], None]
 GateRunner = Callable[[ConfiguredGate], None]
+ReaderFactory = Callable[[], PlateReader]
+SourceOpener = Callable[[CameraConfig], CameraSource]
 
 
 def build_startup_message(settings: Settings) -> str:
@@ -55,12 +61,17 @@ def run_pipeline(source: CameraSource, handle_frame: FrameHandler) -> None:
         handle_frame(frame)
 
 
-def log_frame(frame: Frame) -> None:
-    logger.debug("frame %s", frame.shape)
+def build_gate_runner(
+    create_reader: ReaderFactory,
+    allowlist: LiveAllowlist,
+    outbox: SqliteEventOutbox,
+    open_source: SourceOpener = open_camera_source,
+) -> GateRunner:
+    def run_gate(gate: ConfiguredGate) -> None:
+        handler = GateFrameHandler(gate, create_reader(), allowlist, outbox)
+        run_pipeline(open_source(gate.config.camera), handler)
 
-
-def run_gate(gate: ConfiguredGate) -> None:
-    run_pipeline(open_camera_source(gate.config.camera), log_frame)
+    return run_gate
 
 
 class GateStoppedError(RuntimeError):
@@ -80,7 +91,7 @@ def run_and_report(gate: ConfiguredGate, run: GateRunner, outcomes: GateOutcomes
     outcomes.put(None)
 
 
-def run_gates(gates: Sequence[ConfiguredGate], run: GateRunner = run_gate) -> None:
+def run_gates(gates: Sequence[ConfiguredGate], run: GateRunner) -> None:
     outcomes: GateOutcomes = queue.SimpleQueue()
     for gate in gates:
         threading.Thread(
@@ -100,10 +111,13 @@ def main() -> None:
         logger.info(describe_gate(gate))
     logger.info(build_startup_message(settings))
     api_client = ApiAllowlistClient(create_api_client(str(settings.api_url), settings.device_key))
-    start_allowlist_sync(settings, api_client, threading.Event())
+    allowlist = start_allowlist_sync(settings, api_client, threading.Event())
     event_client = ApiEventClient(create_api_client(str(settings.api_url), settings.device_key))
-    start_event_upload(settings, event_client, threading.Event())
-    run_gates(gates)
+    outbox = start_event_upload(settings, event_client, threading.Event())
+    create_reader = partial(
+        create_fast_alpr_reader, settings.plate_detector_model, settings.plate_ocr_model
+    )
+    run_gates(gates, build_gate_runner(create_reader, allowlist, outbox))
 
 
 if __name__ == "__main__":

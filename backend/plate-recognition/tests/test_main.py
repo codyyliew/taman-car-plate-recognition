@@ -1,16 +1,29 @@
 import json
 import logging
 import threading
+from collections.abc import Iterator
 from contextlib import suppress
 
+import numpy as np
 import pytest
-from fakes import FakeCaptureFactory, make_frame
+from fakes import FakeCaptureFactory, RecordingActuator, ScriptedReader, make_frame
 from pydantic import ValidationError
 
+from backend.allowlist.snapshot import AllowlistSnapshot
+from backend.allowlist.sync import LiveAllowlist
 from backend.camera import Frame, open_camera_source
 from backend.config import get_settings
+from backend.events.outbox import SqliteEventOutbox
+from backend.gate_config import CameraSource as CameraConfig
+from backend.gate_config import GateConfig
 from backend.gates import ConfiguredGate, configure_gates
-from backend.main import GateStoppedError, build_startup_message, run_gates, run_pipeline
+from backend.main import (
+    GateStoppedError,
+    build_gate_runner,
+    build_startup_message,
+    run_gates,
+    run_pipeline,
+)
 
 
 def test_startup_message_names_the_api(service_environment):
@@ -102,3 +115,43 @@ def test_a_gate_that_stops_stops_the_service_and_is_logged(service_environment, 
 
     assert isinstance(stopped.value.__cause__, CameraGoneError)
     assert any("exit-main" in record.getMessage() for record in caplog.records)
+
+
+class StillCamera:
+    def __init__(self, frame_count: int) -> None:
+        self._frame_count = frame_count
+
+    def frames(self) -> Iterator[Frame]:
+        for _ in range(self._frame_count):
+            yield np.full((480, 640, 3), 90, dtype=np.uint8)
+
+
+def test_each_gate_runner_reads_decides_opens_and_queues(service_environment, tmp_path):
+    actuators: dict[str, RecordingActuator] = {}
+
+    def record_actuator(gate: GateConfig) -> RecordingActuator:
+        return actuators.setdefault(gate.id, RecordingActuator())
+
+    gates = configure_gates(get_settings().gates, actuator_factories={"simulated": record_actuator})
+    allowlist = LiveAllowlist(AllowlistSnapshot(entity_tag="v1", plates=("WXY1234",)))
+    outbox = SqliteEventOutbox(tmp_path / "outbox.sqlite3", 10 * 1024 * 1024)
+    opened_cameras: list[CameraConfig] = []
+
+    def open_still_camera(camera: CameraConfig) -> StillCamera:
+        opened_cameras.append(camera)
+        return StillCamera(frame_count=3)
+
+    run = build_gate_runner(lambda: ScriptedReader("WXY1234"), allowlist, outbox, open_still_camera)
+    run_gates(gates, run=run)
+
+    assert {gate_id: actuator.pulses for gate_id, actuator in actuators.items()} == {
+        "resident-main": [1000],
+        "visitor-main": [],
+        "exit-main": [],
+    }
+    assert sorted(map(repr, opened_cameras)) == sorted(repr(gate.config.camera) for gate in gates)
+    queued = 0
+    while (pending := outbox.oldest()) is not None:
+        outbox.remove(pending.row_id)
+        queued += 1
+    assert queued == 3
