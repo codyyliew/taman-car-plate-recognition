@@ -146,6 +146,18 @@ def test_an_alert_raised_before_the_first_alert_arrives_is_delivered_on_reconnec
     assert (delivered.id, plate_of(delivered)) == (str(missed_id), "MISS 1")
 
 
+def test_a_last_event_id_beyond_the_newest_alert_resumes_from_the_newest_alert(site: AlertSite):
+    newest_id = send_event(site, "alert", "OLD 1")
+    guard = signed_in(site, "guard")
+    resume = {"Last-Event-ID": str(newest_id + 1000)}
+    with guard.stream("GET", "/alerts/stream", headers=resume) as stream:
+        lines = stream.iter_lines()
+        ready = next_event(lines)
+        next_id = send_event(site, "alert", "NEW 1")
+        delivered = next_alert(lines)
+    assert (ready.id, delivered.id) == (str(newest_id), str(next_id))
+
+
 def test_committee_can_resume_the_stream_too(site: AlertSite):
     alert_id = send_event(site, "alert", "ABC 1")
     committee = signed_in(site, "committee")

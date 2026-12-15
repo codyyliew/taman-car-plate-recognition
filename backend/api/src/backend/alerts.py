@@ -62,7 +62,8 @@ def starting_alert_id(
 ) -> int:
     with Session(engine_of(request)) as database:
         find_signed_in_user(database, token)
-        return last_event_id if last_event_id is not None else newest_alert_id(database)
+        newest_id = newest_alert_id(database)
+        return newest_id if last_event_id is None else min(last_event_id, newest_id)
 
 
 StartingAlertId = Annotated[int, Depends(starting_alert_id)]
