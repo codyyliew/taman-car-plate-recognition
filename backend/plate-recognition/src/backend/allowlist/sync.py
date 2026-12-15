@@ -125,8 +125,17 @@ class AllowlistSyncer:
         )
 
 
+def sync_without_crashing(syncer: AllowlistSyncer) -> None:
+    try:
+        syncer.sync_once()
+    except Exception as error:
+        logger.exception(
+            "allowlist sync crashed (%s), retrying next interval", type(error).__name__
+        )
+
+
 def run_allowlist_sync(syncer: AllowlistSyncer, interval_seconds: float, stop: StopSignal) -> None:
     while True:
-        syncer.sync_once()
+        sync_without_crashing(syncer)
         if stop.wait(interval_seconds):
             return

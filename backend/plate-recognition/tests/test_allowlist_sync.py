@@ -226,3 +226,25 @@ def test_a_removal_takes_effect_within_one_loop_interval(api, store, resident_ga
 
     assert stop.timeouts == [SYNC_INTERVAL_SECONDS]
     assert gate_action_for(resident_gate, live, RESIDENT_PLATE) == GateAction.ALERT
+
+
+class RaisingClient:
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+        self.fetches = 0
+
+    def fetch(self, current: AllowlistSnapshot) -> AllowlistSnapshot:
+        self.fetches += 1
+        raise self._error
+
+
+def test_the_sync_loop_survives_an_unexpected_error_and_logs_its_type(store, caplog):
+    client = RaisingClient(RuntimeError("unexpected"))
+    syncer = AllowlistSyncer(client, store, LiveAllowlist(store.load()))
+    stop = StopAfterWaits(waits_before_stop=3)
+
+    with caplog.at_level(logging.ERROR, logger="plate-recognition.allowlist"):
+        run_allowlist_sync(syncer, SYNC_INTERVAL_SECONDS, stop)
+
+    assert client.fetches == 3
+    assert caplog.messages == ["allowlist sync crashed (RuntimeError), retrying next interval"] * 3
