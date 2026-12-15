@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import AfterValidator, AwareDatetime, Base64Bytes, BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ SNAPSHOT_MAX_BYTES = 5 * 1024 * 1024
 JPEG_START = b"\xff\xd8\xff"
 JSON_FIELDS_ALLOWANCE_BYTES = 64 * 1024
 EVENT_BODY_MAX_BYTES = 4 * -(-SNAPSHOT_MAX_BYTES // 3) + JSON_FIELDS_ALLOWANCE_BYTES
+EVENT_ID_ORDER_LOCK = 7_340_221_023
 
 
 def storable_plate_read(plate_read: str) -> str:
@@ -95,10 +96,15 @@ def find_inserted_by_another_request(database: Session, event_id: UUID) -> Event
     return existing
 
 
-def insert_new_event(
+def wait_for_earlier_event_inserts_to_commit(database: Session) -> None:
+    database.execute(select(func.pg_advisory_xact_lock(EVENT_ID_ORDER_LOCK)))
+
+
+def insert_event(
     database: Session, device: GateDevice, event: DeviceEvent, snapshot_key: str | None
 ) -> int | None:
-    inserted = database.scalar(
+    wait_for_earlier_event_inserts_to_commit(database)
+    return database.scalar(
         insert(Event)
         .values(
             device_event_id=event.event_id,
@@ -115,6 +121,12 @@ def insert_new_event(
         .on_conflict_do_nothing(index_elements=[Event.device_event_id])
         .returning(Event.id)
     )
+
+
+def insert_new_event(
+    database: Session, device: GateDevice, event: DeviceEvent, snapshot_key: str | None
+) -> int | None:
+    inserted = insert_event(database, device, event, snapshot_key)
     database.commit()
     return inserted
 

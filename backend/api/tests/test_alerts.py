@@ -1,16 +1,23 @@
 import json
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import httpx
 import pytest
+from device_keys import gate_with_devices
 from fake_snapshots import FakeSnapshotStore
+from fastapi.testclient import TestClient
 from live_server import serving
-from sign_in import PASSWORD, add_user
-from sqlalchemy import Engine
+from sign_in import PASSWORD, add_user, signed_in_as
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
+from backend.alerts import alerts_after
 from backend.api import create_app
+from backend.device_events import DeviceEvent, insert_event
+from backend.schema import GateDevice
 
 STREAM_TIMEOUT = httpx.Timeout(10.0)
 
@@ -139,3 +146,36 @@ def test_an_invalid_last_event_id_is_refused(site: AlertSite, last_event_id: str
     guard = signed_in(site, "guard")
     response = guard.get("/alerts/stream", headers={"Last-Event-ID": last_event_id})
     assert response.status_code == 422
+
+
+def insert_alert(database: Session) -> int:
+    device = database.scalars(select(GateDevice)).one()
+    alert = DeviceEvent(event_id=uuid.uuid4(), occurred_at="2026-12-15T08:00:00Z", decision="alert")
+    inserted_id = insert_event(database, device, alert, None)
+    assert inserted_id is not None
+    return inserted_id
+
+
+def commit_alert(engine: Engine, inserted_ids: list[int]) -> None:
+    with Session(engine) as database:
+        inserted_ids.append(insert_alert(database))
+        database.commit()
+
+
+def test_an_alert_committed_after_a_later_inserted_one_is_still_delivered(
+    client: TestClient, migrated_database: Engine
+):
+    gate_with_devices(client, migrated_database)
+    token = signed_in_as(client, migrated_database, "guard").cookies["session"]
+    later_ids: list[int] = []
+    later = threading.Thread(target=commit_alert, args=(migrated_database, later_ids))
+    with Session(migrated_database) as first:
+        first_id = insert_alert(first)
+        later.start()
+        later.join(timeout=1)
+        delivered = alerts_after(migrated_database, token, 0)
+        first.commit()
+    later.join()
+    last_seen_id = max((alert.id for alert in delivered), default=0)
+    delivered += alerts_after(migrated_database, token, last_seen_id)
+    assert sorted(alert.id for alert in delivered) == sorted([first_id, *later_ids])
