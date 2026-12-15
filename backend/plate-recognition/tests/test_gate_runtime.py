@@ -226,3 +226,27 @@ def test_an_unencodable_snapshot_neither_blocks_the_open_nor_drops_the_decision(
 
 def test_an_empty_frame_encodes_to_no_snapshot():
     assert encode_snapshot_or_none(np.zeros((0, 0, 3), dtype=np.uint8)) is None
+
+
+class RaisingActuator:
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    def open(self, pulse_ms: int) -> None:
+        self.attempts += 1
+        raise OSError("relay unplugged")
+
+
+def test_a_raising_actuator_neither_drops_the_decision_nor_stops_the_gate(
+    service_environment, outbox
+):
+    actuator = RaisingActuator()
+    gate = gate_with("resident", actuator)
+    plates = [REGISTERED] * FRAMES_PER_PASS + [OTHER_REGISTERED] * FRAMES_PER_PASS
+
+    run_gates([gate], run=runtime_for(plates, outbox).run)
+
+    assert actuator.attempts == 2
+    queued = drain_when_queued(outbox, 2)
+    assert [pending.event.plate_read for pending in queued] == [REGISTERED, OTHER_REGISTERED]
+    assert {pending.event.decision for pending in queued} == {GateAction.OPEN}

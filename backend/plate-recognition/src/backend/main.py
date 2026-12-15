@@ -102,6 +102,13 @@ def vehicle_read_from(vehicle_pass: VehiclePass, seen_at: datetime) -> VehicleRe
     )
 
 
+def open_gate(gate: ConfiguredGate) -> None:
+    try:
+        gate.actuator.open(GATE_OPEN_PULSE_MS)
+    except Exception:
+        logger.exception("gate %s: the actuator failed to open", gate.config.id)
+
+
 @dataclass(frozen=True)
 class GateRuntime:
     reader: PlateReader
@@ -131,7 +138,7 @@ class GateRuntime:
             gate, self.allowlist.matcher, vehicle_read_from(vehicle_pass, seen_at)
         )
         if decision.action == GateAction.OPEN:
-            gate.actuator.open(GATE_OPEN_PULSE_MS)
+            open_gate(gate)
         logger.info("gate %s: %s (%s)", gate.config.id, decision.action, decision.reason)
         snapshot_jpeg = encode_snapshot_or_none(vehicle_pass.snapshot.frame)
         self.recorder.record(replace(decision, snapshot_jpeg=snapshot_jpeg))
