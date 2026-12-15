@@ -11,7 +11,7 @@ from backend.events.outbox import SqliteEventOutbox, queue_decision
 from backend.gate_decisions import GateDecision, VehicleRead, decide_gate_action
 from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate
-from backend.plate_reader import Frame, PlateReader
+from backend.plate_reader import Frame, PlateReader, UnreadableFrameError
 from backend.plates.vehicle_pass import FrameReads, PlatePassVoter, VehiclePass
 
 GATE_OPEN_PULSE_MS = 1000
@@ -59,9 +59,17 @@ class GateWatcher:
 
     def watch(self, source: CameraSource) -> None:
         for frame in source.frames():
-            frame_reads = FrameReads(self._clock(), frame, self._reader.read(frame))
-            self._decide_each(self._voter.observe(frame_reads))
+            self._observe(frame)
         self._decide_each(self._voter.flush())
+
+    def _observe(self, frame: Frame) -> None:
+        captured_at = self._clock()
+        try:
+            reads = self._reader.read(frame)
+        except UnreadableFrameError as error:
+            logger.warning("gate %s skipped an unreadable frame: %s", self._gate.config.id, error)
+            return
+        self._decide_each(self._voter.observe(FrameReads(captured_at, frame, reads)))
 
     def _decide_each(self, vehicle_passes: Iterable[VehiclePass]) -> None:
         for vehicle_pass in vehicle_passes:

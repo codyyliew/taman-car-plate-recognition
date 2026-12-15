@@ -15,7 +15,7 @@ from backend.gate_config import GateConfig, GateType
 from backend.gate_rules import GateAction
 from backend.gate_watch import GATE_OPEN_PULSE_MS, GateWatcher
 from backend.gates import ConfiguredGate, configure_gates
-from backend.plate_reader import BoundingBox, PlateRead
+from backend.plate_reader import BoundingBox, PlateRead, UnreadableFrameError
 
 REGISTERED_PLATE = "WXY1234"
 UNREGISTERED_PLATE = "QQQ9876"
@@ -185,3 +185,28 @@ def test_a_failing_actuator_still_queues_the_decision_before_the_gate_stops(
         watch_one_pass(gate, REGISTERED_PLATE, allowlist, outbox)
 
     assert [event.decision for event in queued_events(outbox)] == [GateAction.OPEN]
+
+
+class ReaderWithOneBadFrame(FixedPlateReader):
+    def __init__(self, plate: str) -> None:
+        super().__init__(plate)
+        self.calls = 0
+
+    def read(self, frame: Frame) -> list[PlateRead]:
+        self.calls += 1
+        if self.calls == 2:
+            raise UnreadableFrameError("frame must be a non-empty uint8 BGR image")
+        return super().read(frame)
+
+
+def test_an_unreadable_frame_is_skipped_and_the_gate_keeps_deciding(
+    gates_by_type, allowlist, outbox
+):
+    gate = gates_by_type[GateType.RESIDENT]
+    clock = ticking_clock()
+    reader = ReaderWithOneBadFrame(REGISTERED_PLATE)
+
+    GateWatcher(gate, reader, allowlist, outbox, lambda: next(clock)).watch(FramesSource(5))
+
+    assert reader.calls == 5
+    assert gate.actuator.pulses_ms == [GATE_OPEN_PULSE_MS]
