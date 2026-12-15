@@ -12,6 +12,7 @@ from backend import (
     allowlist,
     auth_routes,
     device_events,
+    events,
     gate_devices,
     gates,
     households,
@@ -72,4 +73,5 @@ def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
     app.include_router(gate_devices.router)
     app.include_router(allowlist.router)
     app.include_router(device_events.router)
+    app.include_router(events.router)
     return app
