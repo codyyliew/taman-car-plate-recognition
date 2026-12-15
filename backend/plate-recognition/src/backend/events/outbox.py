@@ -169,6 +169,17 @@ def set_aside_unreadable(connection: sqlite3.Connection, row_id: int) -> None:
     logger.error("queued event row %d is unreadable, kept aside and not uploaded", row_id)
 
 
+def ids_within_budget(queue: list[tuple[int, int]], max_bytes: int) -> list[int]:
+    chosen: list[int] = []
+    budget_used = 0
+    for row_id, snapshot_bytes in queue:
+        budget_used += snapshot_bytes
+        if chosen and budget_used > max_bytes:
+            break
+        chosen.append(row_id)
+    return chosen
+
+
 def readable_or_set_aside(connection: sqlite3.Connection, row_ids: list[int]) -> list[PendingEvent]:
     readable: list[PendingEvent] = []
     for row_id in row_ids:
@@ -223,10 +234,10 @@ class SqliteEventOutbox:
         log_eviction(eviction)
         self._has_new_event.set()
 
-    def oldest(self, limit: int = 1) -> list[PendingEvent]:
+    def oldest(self, limit: int = 1, max_snapshot_bytes: int = 0) -> list[PendingEvent]:
         with self._lock, self._connect() as connection:
             while queue := connection.execute(SELECT_UPLOAD_QUEUE, (limit,)).fetchall():
-                row_ids = [row_id for row_id, _ in queue]
+                row_ids = ids_within_budget(queue, max_snapshot_bytes)
                 if readable := readable_or_set_aside(connection, row_ids):
                     return readable
         return []

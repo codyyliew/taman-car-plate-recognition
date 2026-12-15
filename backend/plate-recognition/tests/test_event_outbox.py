@@ -198,3 +198,16 @@ def test_an_outbox_file_from_before_the_byte_total_still_keeps_its_cap(tmp_path)
 
     assert stored_bytes(path) <= 10_000
     assert len(drain(outbox)) == 6
+
+
+def test_a_batch_stops_before_its_snapshots_pass_the_byte_budget(outbox):
+    for _ in range(4):
+        queue_event(outbox, snapshot_of(3000))
+
+    assert len(outbox.oldest(limit=10, max_snapshot_bytes=7000)) == 2
+
+
+def test_a_batch_always_holds_the_oldest_event_even_over_the_budget(outbox):
+    queue_event(outbox, snapshot_of(3000))
+
+    assert len(outbox.oldest(limit=10, max_snapshot_bytes=100)) == 1

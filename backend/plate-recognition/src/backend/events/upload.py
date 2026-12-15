@@ -11,6 +11,7 @@ from backend.events.outbox import SqliteEventOutbox
 EVENTS_PATH = "/device/events"
 UPLOAD_RETRY_SECONDS = 10.0
 UPLOAD_BATCH_SIZE = 100
+UPLOAD_BATCH_MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 UPLOAD_FAILURES = (httpx.HTTPError, sqlite3.Error, OSError)
 
 logger = logging.getLogger("plate-recognition.events")
@@ -79,7 +80,7 @@ class EventUploader:
             raise
 
     def upload_pending(self) -> None:
-        while batch := self._outbox.oldest(UPLOAD_BATCH_SIZE):
+        while batch := self._outbox.oldest(UPLOAD_BATCH_SIZE, UPLOAD_BATCH_MAX_SNAPSHOT_BYTES):
             uploaded: list[int] = []
             try:
                 for pending in batch:
