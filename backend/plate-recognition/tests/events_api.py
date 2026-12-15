@@ -14,6 +14,7 @@ class FakeEventsApi:
         self.is_reachable = True
         self.loses_responses = False
         self.refused_plates: set[str] = set()
+        self.refusal_status = 422
         self.admin_log: dict[str, dict[str, object]] = {}
         self.snapshots: dict[str, bytes] = {}
         self.received_event_ids: list[str] = []
@@ -35,7 +36,7 @@ class FakeEventsApi:
         body = json.loads(request.content)
         self.received_event_ids.append(str(body["event_id"]))
         if body["plate_read"] in self.refused_plates:
-            return httpx.Response(422)
+            return httpx.Response(self.refusal_status)
         response = self._store(body)
         if self.loses_responses:
             raise httpx.ReadError("connection dropped", request=request)

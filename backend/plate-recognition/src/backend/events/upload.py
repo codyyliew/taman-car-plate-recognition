@@ -10,14 +10,6 @@ from backend.events.outbox import SqliteEventOutbox
 
 EVENTS_PATH = "/device/events"
 UPLOAD_RETRY_SECONDS = 10.0
-RETRYABLE_CLIENT_ERRORS = frozenset(
-    {
-        httpx.codes.UNAUTHORIZED,
-        httpx.codes.FORBIDDEN,
-        httpx.codes.REQUEST_TIMEOUT,
-        httpx.codes.TOO_MANY_REQUESTS,
-    }
-)
 UPLOAD_FAILURES = (httpx.HTTPError, sqlite3.Error, OSError)
 
 logger = logging.getLogger("plate-recognition.events")
@@ -42,7 +34,7 @@ def upload_body_for(pending: PendingEvent) -> EventUploadBody:
 
 
 def is_rejected_for_good(response: httpx.Response) -> bool:
-    return response.is_client_error and response.status_code not in RETRYABLE_CLIENT_ERRORS
+    return response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
 
 
 class ApiEventClient:

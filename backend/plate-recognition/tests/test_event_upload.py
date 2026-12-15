@@ -79,6 +79,19 @@ def test_an_event_the_api_refuses_for_good_does_not_hold_up_later_events(outbox,
     assert outbox.oldest() is None
 
 
+@pytest.mark.parametrize("status", [400, 404, 405, 409, 413, 500])
+def test_an_event_refused_without_a_validation_error_stays_queued(outbox, api, uploader, status):
+    api.refused_plates = {"WXY1"}
+    api.refusal_status = status
+    event_id = str(queue_decision(outbox, make_decision("WXY1")))
+
+    uploader.upload_pending()
+    api.refused_plates = set()
+    uploader.upload_pending()
+
+    assert list(api.admin_log) == [event_id]
+
+
 def test_events_stay_queued_while_the_device_key_is_refused(outbox, api):
     event_id = str(queue_decision(outbox, make_decision()))
     EventUploader(outbox, event_client_for(api, device_key="wrong")).upload_pending()
