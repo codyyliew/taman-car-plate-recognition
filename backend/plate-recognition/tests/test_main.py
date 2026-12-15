@@ -15,6 +15,7 @@ from backend.camera import Frame, open_camera_source
 from backend.config import get_settings
 from backend.events.outbox import SqliteEventOutbox
 from backend.gate_rules import GateAction
+from backend.gate_watch import GATE_OPEN_PULSE_MS
 from backend.gates import ConfiguredGate, configure_gates
 from backend.main import (
     GateStoppedError,
@@ -121,7 +122,7 @@ def test_a_registered_vehicle_on_camera_opens_the_resident_gate_and_is_queued(
 
     build_gate_runner(RecordingPlateReader(), allowlist, outbox, open_source)(gate)
 
-    assert gate.actuator.pulses_ms != []
+    assert gate.actuator.pulses_ms == [GATE_OPEN_PULSE_MS]
     pending = outbox.oldest()
     assert pending is not None
     assert pending.event.decision == GateAction.OPEN
