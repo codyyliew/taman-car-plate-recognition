@@ -4,7 +4,7 @@
 
 env:
 	@test -f .env || { \
-		sed "s|change-me|$$(openssl rand -hex 16)|g" .env.example > .env; \
+		awk '/change-me/ { generate = "openssl rand -hex 16"; generate | getline secret; close(generate); gsub(/change-me/, secret) } { print }' .env.example > .env; \
 		echo "created .env from .env.example with generated passwords"; }
 
 up: env
