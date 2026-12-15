@@ -1,4 +1,3 @@
-import json
 import threading
 import uuid
 from collections.abc import Iterator
@@ -11,13 +10,14 @@ from fake_snapshots import FakeSnapshotStore
 from fastapi.testclient import TestClient
 from live_server import serving
 from sign_in import PASSWORD, add_user, signed_in_as
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from backend.alerts import alerts_after
 from backend.api import create_app
 from backend.device_events import DeviceEvent, insert_event
-from backend.schema import GateDevice
+from backend.events import EventView
+from backend.schema import Event, GateDevice
 
 STREAM_TIMEOUT = httpx.Timeout(10.0)
 
@@ -34,6 +34,7 @@ class AlertSite:
     base_url: str
     engine: Engine
     device_key: str
+    snapshots: FakeSnapshotStore = field(default_factory=FakeSnapshotStore)
 
 
 def signed_in(site: AlertSite, role: str) -> httpx.Client:
@@ -55,8 +56,10 @@ def register_device(base_url: str, engine: Engine) -> str:
 @pytest.fixture
 def site(migrated_database: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[AlertSite]:
     monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
-    with serving(create_app(FakeSnapshotStore())) as base_url:
-        yield AlertSite(base_url, migrated_database, register_device(base_url, migrated_database))
+    snapshots = FakeSnapshotStore()
+    with serving(create_app(snapshots)) as base_url:
+        device_key = register_device(base_url, migrated_database)
+        yield AlertSite(base_url, migrated_database, device_key, snapshots)
 
 
 def send_event(site: AlertSite, decision: str, plate_read: str) -> int:
@@ -92,8 +95,12 @@ def next_alert(lines: Iterator[str]) -> StreamedEvent:
     return event
 
 
-def plate_of(alert: StreamedEvent) -> str:
-    return json.loads("\n".join(alert.data))["plate_read"]
+def view_in(alert: StreamedEvent) -> EventView:
+    return EventView.model_validate_json("\n".join(alert.data))
+
+
+def plate_of(alert: StreamedEvent) -> str | None:
+    return view_in(alert).plate_read
 
 
 def test_guard_sees_new_alerts_but_not_earlier_alerts_or_other_decisions(site: AlertSite):
@@ -145,6 +152,30 @@ def test_committee_can_resume_the_stream_too(site: AlertSite):
     resume = {"Last-Event-ID": str(alert_id - 1)}
     with committee.stream("GET", "/alerts/stream", headers=resume) as stream:
         assert next_alert(stream.iter_lines()).id == str(alert_id)
+
+
+def attach_snapshot(engine: Engine, alert_id: int, key: str) -> None:
+    with Session(engine) as database:
+        database.execute(update(Event).where(Event.id == alert_id).values(snapshot_key=key))
+        database.commit()
+
+
+def test_an_alert_whose_snapshot_cannot_be_signed_is_sent_without_it_and_the_stream_goes_on(
+    site: AlertSite,
+):
+    unsignable_id, signable_id = (send_event(site, "alert", p) for p in ("SNAP 1", "SNAP 2"))
+    attach_snapshot(site.engine, unsignable_id, "snapshots/unsignable.jpg")
+    attach_snapshot(site.engine, signable_id, "snapshots/signable.jpg")
+    site.snapshots.unsignable_keys.add("snapshots/unsignable.jpg")
+    guard = signed_in(site, "guard")
+    resume = {"Last-Event-ID": str(unsignable_id - 1)}
+    with guard.stream("GET", "/alerts/stream", headers=resume) as stream:
+        lines = stream.iter_lines()
+        delivered = [view_in(next_alert(lines)), view_in(next_alert(lines))]
+    assert [(view.id, view.snapshot_url) for view in delivered] == [
+        (unsignable_id, None),
+        (signable_id, "https://signed.test/snapshots/signable.jpg?expires-in=300"),
+    ]
 
 
 def test_the_stream_ends_when_the_session_is_signed_out(site: AlertSite):

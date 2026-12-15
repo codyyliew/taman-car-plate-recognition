@@ -63,7 +63,7 @@ def signed_snapshot_url(snapshots: SnapshotStore, event: Event) -> str | None:
     return snapshots.signed_url_for(event.snapshot_key, SNAPSHOT_URL_LIFETIME)
 
 
-def view_of(event: Event, snapshots: SnapshotStore) -> EventView:
+def view_with_snapshot_url(event: Event, snapshot_url: str | None) -> EventView:
     return EventView(
         id=event.id,
         event_id=event.device_event_id,
@@ -76,8 +76,12 @@ def view_of(event: Event, snapshots: SnapshotStore) -> EventView:
         confidence=event.confidence,
         match_rule=event.match_rule,
         received_at=event.received_at,
-        snapshot_url=signed_snapshot_url(snapshots, event),
+        snapshot_url=snapshot_url,
     )
+
+
+def view_of(event: Event, snapshots: SnapshotStore) -> EventView:
+    return view_with_snapshot_url(event, signed_snapshot_url(snapshots, event))
 
 
 @router.get("")

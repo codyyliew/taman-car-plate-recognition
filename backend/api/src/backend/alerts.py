@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -8,15 +9,16 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from backend.auth import find_signed_in_user, require_session_token
-from backend.events import view_of
+from backend.events import EventView, signed_snapshot_url, view_with_snapshot_url
 from backend.registry_fields import LARGEST_DATABASE_ID
 from backend.schema import Event
-from backend.snapshots import StoredSnapshots
+from backend.snapshots import SnapshotStore, StoredSnapshots
 
 POLL_INTERVAL_SECONDS = 1.0
 ALERTS_PER_POLL = 100
 
 router = APIRouter(prefix="/alerts")
+logger = logging.getLogger(__name__)
 
 LastEventId = Annotated[int | None, Header(ge=0, le=LARGEST_DATABASE_ID)]
 SessionToken = Annotated[str, Depends(require_session_token)]
@@ -66,6 +68,18 @@ def starting_alert_id(
 StartingAlertId = Annotated[int, Depends(starting_alert_id)]
 
 
+def snapshot_url_or_none(alert: Event, snapshots: SnapshotStore) -> str | None:
+    try:
+        return signed_snapshot_url(snapshots, alert)
+    except Exception:
+        logger.exception("could not sign the snapshot URL of alert %s", alert.id)
+        return None
+
+
+def alert_view(alert: Event, snapshots: SnapshotStore) -> EventView:
+    return view_with_snapshot_url(alert, snapshot_url_or_none(alert, snapshots))
+
+
 @router.get("/stream", response_class=EventSourceResponse)
 async def stream_alerts(
     request: Request,
@@ -81,7 +95,9 @@ async def stream_alerts(
         except SessionEndedError:
             return
         for alert in alerts:
-            yield ServerSentEvent(data=view_of(alert, snapshots), event="alert", id=str(alert.id))
+            yield ServerSentEvent(
+                data=alert_view(alert, snapshots), event="alert", id=str(alert.id)
+            )
             last_seen_id = alert.id
         if len(alerts) < ALERTS_PER_POLL:
             await asyncio.sleep(POLL_INTERVAL_SECONDS)
