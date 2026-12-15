@@ -2,8 +2,10 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fakes import make_frame
 
@@ -17,7 +19,13 @@ from backend.gate_actuators import GateActuator
 from backend.gate_config import CameraSource as CameraConfig
 from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate, configure_gates
-from backend.main import GateRuntime, run_gates, start_decision_recorder
+from backend.main import (
+    GATE_OPEN_PULSE_MS,
+    GateRuntime,
+    encode_snapshot_or_none,
+    run_gates,
+    start_decision_recorder,
+)
 from backend.plate_reader import BoundingBox, PlateRead
 
 REGISTERED = "WXY1234"
@@ -38,12 +46,13 @@ class RecordingActuator:
 
 
 class FakeCamera:
-    def __init__(self, frame_count: int) -> None:
+    def __init__(self, frame_count: int, frame_maker: Callable[[int], Frame] = make_frame) -> None:
         self._frame_count = frame_count
+        self._frame_maker = frame_maker
 
     def frames(self) -> Iterator[Frame]:
         for index in range(self._frame_count):
-            yield make_frame(index)
+            yield self._frame_maker(index)
 
 
 class PlateByFrameReader:
@@ -185,3 +194,35 @@ def test_a_raising_outbox_neither_stops_the_open_nor_the_gate(service_environmen
     assert len(actuator.pulses) == 2
     assert outbox.has_seen_two.wait(WAIT_SECONDS)
     assert outbox.attempted_plates == [REGISTERED, OTHER_REGISTERED]
+
+
+def frame_too_wide_to_encode(index: int) -> Frame:
+    return np.full((24, 65501, 3), index, dtype=np.uint8)
+
+
+def frame_with_too_many_channels(index: int) -> Frame:
+    return np.full((24, 32, 5), index, dtype=np.uint8)
+
+
+@pytest.mark.parametrize("frame_maker", [frame_too_wide_to_encode, frame_with_too_many_channels])
+def test_an_unencodable_snapshot_neither_blocks_the_open_nor_drops_the_decision(
+    service_environment, outbox, frame_maker
+):
+    actuator = RecordingActuator()
+    gate = gate_with("resident", actuator)
+    runtime = replace(
+        runtime_for([REGISTERED] * FRAMES_PER_PASS, outbox),
+        open_camera=lambda _config: FakeCamera(FRAMES_PER_PASS, frame_maker),
+    )
+
+    run_gates([gate], run=runtime.run)
+
+    assert actuator.pulses == [GATE_OPEN_PULSE_MS]
+    [queued] = drain_when_queued(outbox, 1)
+    assert queued.event.decision == GateAction.OPEN
+    assert queued.event.plate_read == REGISTERED
+    assert queued.snapshot_jpeg is None
+
+
+def test_an_empty_frame_encodes_to_no_snapshot():
+    assert encode_snapshot_or_none(np.zeros((0, 0, 3), dtype=np.uint8)) is None

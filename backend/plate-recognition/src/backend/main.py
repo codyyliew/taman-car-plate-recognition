@@ -2,7 +2,7 @@ import logging
 import queue
 import threading
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import cv2
@@ -85,11 +85,19 @@ def encode_jpeg(frame: Frame) -> bytes:
     return encoded.tobytes()
 
 
+def encode_snapshot_or_none(frame: Frame) -> bytes | None:
+    try:
+        return encode_jpeg(frame)
+    except Exception:
+        logger.exception("could not encode a %s snapshot, recording without one", frame.shape)
+        return None
+
+
 def vehicle_read_from(vehicle_pass: VehiclePass, seen_at: datetime) -> VehicleRead:
     return VehicleRead(
         plate_text=vehicle_pass.plate,
         confidence=vehicle_pass.confidence,
-        snapshot_jpeg=encode_jpeg(vehicle_pass.snapshot.frame),
+        snapshot_jpeg=None,
         seen_at=seen_at,
     )
 
@@ -125,7 +133,8 @@ class GateRuntime:
         if decision.action == GateAction.OPEN:
             gate.actuator.open(GATE_OPEN_PULSE_MS)
         logger.info("gate %s: %s (%s)", gate.config.id, decision.action, decision.reason)
-        self.recorder.record(decision)
+        snapshot_jpeg = encode_snapshot_or_none(vehicle_pass.snapshot.frame)
+        self.recorder.record(replace(decision, snapshot_jpeg=snapshot_jpeg))
 
 
 class GateStoppedError(RuntimeError):
