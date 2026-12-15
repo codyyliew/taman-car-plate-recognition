@@ -163,3 +163,23 @@ def test_committee_created_from_the_command_line_is_logged(migrated_database: En
         entry = database.scalars(select(AuditLogEntry)).one()
     assert (entry.action, entry.entity_type, entry.actor_user_id) == ("create", "users", None)
     assert entry.after["email"] == "chair@example.test"
+
+
+def test_device_revoke_is_logged_with_actor(
+    committee_client: TestClient, migrated_database: Engine
+):
+    gate_id = committee_client.post("/gates", json={"name": "Main", "type": "resident"}).json()[
+        "id"
+    ]
+    created = committee_client.post("/gate-devices", json={"gate_id": gate_id, "name": "Pi"})
+    device_id = created.json()["device"]["id"]
+    committee_client.post(f"/gate-devices/{device_id}/rotate")
+    committee_client.post(f"/gate-devices/{device_id}/revoke")
+    committee_client.post(f"/gate-devices/{device_id}/revoke")
+    device_entries = [
+        e for e in audit_entries(migrated_database) if e.entity_type == "gate_devices"
+    ]
+    assert [e.action for e in device_entries] == ["create", "update"]
+    assert device_entries[1].actor_user_id == committee_id(migrated_database)
+    assert device_entries[1].before["revoked_at"] is None
+    assert device_entries[1].after["revoked_at"] is not None

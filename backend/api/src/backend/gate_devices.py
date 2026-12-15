@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.accounts import StorableText
@@ -39,13 +39,6 @@ class IssuedDeviceKey(BaseModel):
     key: str
 
 
-def find_device(database: Session, device_id: int) -> GateDevice:
-    device = database.get(GateDevice, device_id)
-    if device is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "gate device not found")
-    return device
-
-
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_device(request: GateDeviceRequest, database: DatabaseSession) -> IssuedDeviceKey:
     find_gate(database, request.gate_id)
@@ -62,30 +55,28 @@ def list_devices(database: DatabaseSession) -> list[GateDeviceView]:
     return [GateDeviceView.model_validate(device) for device in devices]
 
 
+def lock_device(database: Session, device_id: int) -> GateDevice:
+    device = database.get(GateDevice, device_id, with_for_update=True)
+    if device is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "gate device not found")
+    return device
+
+
 @router.post("/{device_id}/rotate")
 def rotate_device_key(device_id: DatabaseId, database: DatabaseSession) -> IssuedDeviceKey:
-    key = new_token()
-    rotated = database.scalar(
-        update(GateDevice)
-        .where(GateDevice.id == device_id)
-        .where(GateDevice.revoked_at.is_(None))
-        .values(key_hash=hash_token(key))
-        .returning(GateDevice)
-    )
-    database.commit()
-    if rotated is None:
-        find_device(database, device_id)
+    device = lock_device(database, device_id)
+    if device.revoked_at is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "a revoked device cannot get a new key")
-    return IssuedDeviceKey(device=GateDeviceView.model_validate(rotated), key=key)
+    key = new_token()
+    device.key_hash = hash_token(key)
+    database.commit()
+    return IssuedDeviceKey(device=GateDeviceView.model_validate(device), key=key)
 
 
 @router.post("/{device_id}/revoke")
 def revoke_device(device_id: DatabaseId, database: DatabaseSession) -> GateDeviceView:
-    database.execute(
-        update(GateDevice)
-        .where(GateDevice.id == device_id)
-        .where(GateDevice.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(UTC))
-    )
+    device = lock_device(database, device_id)
+    if device.revoked_at is None:
+        device.revoked_at = datetime.now(UTC)
     database.commit()
-    return GateDeviceView.model_validate(find_device(database, device_id))
+    return GateDeviceView.model_validate(device)
