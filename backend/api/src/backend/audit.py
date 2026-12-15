@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Connection, event, insert, inspect, null
-from sqlalchemy.orm import Mapper, Session, object_session
+from sqlalchemy.orm import Mapper, ORMExecuteState, Session, object_session
 
 from backend.schema import AuditLogEntry, Base, Gate, GateDevice, Household, User, Vehicle
 
@@ -20,6 +20,10 @@ AUDITED_FIELDS: dict[type[Base], tuple[str, ...]] = {
     GateDevice: ("gate_id", "name", "revoked_at"),
     User: ("email", "display_name", "role", "disabled_at"),
 }
+
+
+class UnauditedWriteError(RuntimeError):
+    pass
 
 
 def act_as(database: Session, user_id: int) -> None:
@@ -108,7 +112,21 @@ def load_previous_value_on_change(attribute: object) -> None:
         event.listen(attribute, "set", keep_previous_value, active_history=True)
 
 
+def refuse_bulk_write_to_audited_table(state: ORMExecuteState) -> None:
+    is_bulk_write = state.is_update or state.is_delete
+    if (
+        is_bulk_write
+        and state.bind_mapper is not None
+        and state.bind_mapper.class_ in AUDITED_FIELDS
+    ):
+        raise UnauditedWriteError(
+            f"bulk writes to {state.bind_mapper.local_table.name} skip the audit trail; "
+            "change the loaded rows instead"
+        )
+
+
 def start_audit_trail() -> None:
+    listen_once(Session, "do_orm_execute", refuse_bulk_write_to_audited_table)
     for audited, field_names in AUDITED_FIELDS.items():
         for event_name, listener in AUDIT_LISTENERS.items():
             listen_once(audited, event_name, listener)

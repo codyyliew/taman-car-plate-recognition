@@ -1,10 +1,17 @@
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, select
+from sqlalchemy import Engine, delete, event, select, update
 from sqlalchemy.orm import Session
 
-from backend.audit import AUDIT_LISTENERS, AUDITED_FIELDS, act_as, start_audit_trail
+from backend.audit import (
+    AUDIT_LISTENERS,
+    AUDITED_FIELDS,
+    UnauditedWriteError,
+    act_as,
+    start_audit_trail,
+)
 from backend.create_committee import main as create_committee_main
-from backend.schema import AuditLogEntry, Gate, GateDevice, User
+from backend.schema import AuditLogEntry, Gate, GateDevice, Household, User, UserSession
 
 
 def audit_entries(engine: Engine) -> list[AuditLogEntry]:
@@ -183,3 +190,13 @@ def test_device_revoke_is_logged_with_actor(
     assert device_entries[1].actor_user_id == committee_id(migrated_database)
     assert device_entries[1].before["revoked_at"] is None
     assert device_entries[1].after["revoked_at"] is not None
+
+
+def test_bulk_write_to_an_audited_table_is_refused(migrated_database: Engine):
+    start_audit_trail()
+    with Session(migrated_database) as database:
+        with pytest.raises(UnauditedWriteError):
+            database.execute(update(Household).values(unit="X"))
+        with pytest.raises(UnauditedWriteError):
+            database.execute(delete(GateDevice))
+        database.execute(delete(UserSession))
