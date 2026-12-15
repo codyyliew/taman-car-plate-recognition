@@ -18,8 +18,9 @@ from backend import (
     vehicle_import,
     vehicles,
 )
-from backend.config import get_settings
+from backend.config import get_object_storage_settings, get_settings
 from backend.db import make_engine
+from backend.snapshots import SnapshotStore, connect_snapshot_store
 
 
 @asynccontextmanager
@@ -47,8 +48,11 @@ async def refuse_invalid_request(request: Request, error: RequestValidationError
     )
 
 
-def create_app() -> FastAPI:
+def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
     app = FastAPI(lifespan=lifespan)
+    app.state.snapshot_store = snapshot_store or connect_snapshot_store(
+        get_object_storage_settings()
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[get_settings().admin_web_origin],

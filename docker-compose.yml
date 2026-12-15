@@ -15,6 +15,9 @@ services:
   object-storage:
     image: chrislusf/seaweedfs:4.57
     command: server -dir=/data -s3 -s3.port=8333
+    environment:
+      AWS_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY:?set OBJECT_STORAGE_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_KEY:?set OBJECT_STORAGE_SECRET_KEY in .env}
     ports:
       - "127.0.0.1:8333:8333"
     volumes:
@@ -25,11 +28,19 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://api:${API_DB_PASSWORD}@postgres:5432/api
       ADMIN_WEB_ORIGIN: ${ADMIN_WEB_ORIGIN:-http://localhost:3000}
+      OBJECT_STORAGE_ENDPOINT: http://object-storage:8333
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:8333}
+      OBJECT_STORAGE_BUCKET: ${OBJECT_STORAGE_BUCKET:-snapshots}
+      OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
+      OBJECT_STORAGE_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY:?set OBJECT_STORAGE_ACCESS_KEY in .env}
+      OBJECT_STORAGE_SECRET_KEY: ${OBJECT_STORAGE_SECRET_KEY:?set OBJECT_STORAGE_SECRET_KEY in .env}
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      object-storage:
+        condition: service_started
 
   admin-web:
     build:

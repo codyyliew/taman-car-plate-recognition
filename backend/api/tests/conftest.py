@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fake_snapshots import FakeSnapshotStore
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.engine import URL
@@ -54,15 +55,22 @@ def migrated_database(empty_database: Engine) -> Engine:
 
 
 @pytest.fixture
-def client(migrated_database: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def snapshot_store() -> FakeSnapshotStore:
+    return FakeSnapshotStore()
+
+
+@pytest.fixture
+def client(
+    migrated_database: Engine, snapshot_store: FakeSnapshotStore, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
     monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
-    with TestClient(create_app()) as test_client:
+    with TestClient(create_app(snapshot_store)) as test_client:
         yield test_client
 
 
 @pytest.fixture
 def committee_client(
-    migrated_database: Engine, monkeypatch: pytest.MonkeyPatch
+    migrated_database: Engine, snapshot_store: FakeSnapshotStore, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
     monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
     password = "committee password"
@@ -76,7 +84,7 @@ def committee_client(
             )
         )
         database.commit()
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(snapshot_store)) as client:
         credentials = {"email": "committee@example.test", "password": password}
         assert client.post("/auth/login", json=credentials).status_code == 200
         yield client

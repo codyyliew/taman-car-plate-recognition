@@ -8,7 +8,7 @@ Plate recognition for a housing area's gates. How it works: `CLAUDE.md`. Roadmap
 | Admin web (Next.js) | `frontend/admin-web` | http://localhost:3000 |
 | Plate recognition | `backend/plate-recognition` | runs on the host, not in compose |
 | Postgres 17 | compose `postgres` | internal only |
-| Object storage (snapshots, SeaweedFS S3) | compose `object-storage` | http://127.0.0.1:8333 (S3 API, no credentials locally until #22) |
+| Object storage (snapshots, SeaweedFS S3) | compose `object-storage` | http://127.0.0.1:8333 (S3 API, credentials `OBJECT_STORAGE_ACCESS_KEY` / `OBJECT_STORAGE_SECRET_KEY` from `.env`) |
 
 ## Run
 
