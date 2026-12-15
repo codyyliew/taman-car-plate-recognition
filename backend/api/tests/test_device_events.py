@@ -195,3 +195,20 @@ def test_largest_snapshot_still_fits_the_body_limit(
     )
     assert response.status_code == 201
     assert list(snapshot_store.saved.values()) == [largest]
+
+
+def test_any_plate_read_that_fits_is_stored_so_its_alert_is_kept(
+    client: TestClient, migrated_database: Engine
+):
+    headers = as_device(gate_with_devices(client, migrated_database).keys[0])
+    reads = ["", "   ", "AB\tC1\x00", "ABC 123 DEF 456 GHI7"]
+    for plate_read in reads:
+        event = {**device_event(uuid.uuid4(), snapshot=None), "plate_read": plate_read}
+        event["decision"] = "alert"
+        assert client.post("/device/events", json=event, headers=headers).status_code == 201
+    assert [(e.plate_read, e.plate_normalised) for e in stored_events(migrated_database)] == [
+        ("", None),
+        ("   ", None),
+        ("ABC1", "ABC1"),
+        ("ABC 123 DEF 456 GHI7", "ABC123DEF456GHI7"),
+    ]

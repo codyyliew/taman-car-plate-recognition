@@ -1,3 +1,4 @@
+import unicodedata
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -7,10 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from backend.accounts import require_storable
 from backend.auth import DatabaseSession
 from backend.device_auth import AuthenticatedDevice
 from backend.plates import InvalidPlateError, normalise_plate
-from backend.registry_fields import PLATE_MAX_LENGTH, STORABLE_LINE, trimmed_text
+from backend.registry_fields import PLATE_MAX_LENGTH
 from backend.schema import Event, GateDevice
 from backend.snapshots import SnapshotStore, StoredSnapshots
 
@@ -19,9 +21,17 @@ JPEG_START = b"\xff\xd8\xff"
 JSON_FIELDS_ALLOWANCE_BYTES = 64 * 1024
 EVENT_BODY_MAX_BYTES = 4 * -(-SNAPSHOT_MAX_BYTES // 3) + JSON_FIELDS_ALLOWANCE_BYTES
 
+
+def storable_plate_read(plate_read: str) -> str:
+    printable = "".join(char for char in plate_read if unicodedata.category(char) != "Cc")
+    if len(printable) > PLATE_MAX_LENGTH:
+        raise ValueError(f"plate read must be at most {PLATE_MAX_LENGTH} characters")
+    return require_storable(printable)
+
+
 EventDecision = Literal["open", "alert", "log"]
 MatchRule = Literal["exact", "look_alike", "ambiguous", "no_match"]
-PlateRead = Annotated[str, trimmed_text(PLATE_MAX_LENGTH, min_length=1), *STORABLE_LINE]
+PlateRead = Annotated[str, AfterValidator(storable_plate_read)]
 Confidence = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 router = APIRouter(prefix="/device")
