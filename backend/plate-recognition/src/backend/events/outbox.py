@@ -12,10 +12,10 @@ from backend.events.outbound import (
     snapshot_for_upload,
 )
 from backend.gate_decisions import GateDecision
+from backend.owner_only_file import create_owner_only_file
 
 ROW_OVERHEAD_BYTES = 256
 MAX_FAILED_UPLOADS = 5
-OWNER_ONLY_MODE = 0o600
 
 ERASE_DELETED_CONTENT = "PRAGMA secure_delete = ON"
 CREATE_TABLE = (
@@ -126,11 +126,6 @@ def count_failed_upload(connection: sqlite3.Connection, row_id: int) -> int:
     connection.execute(COUNT_FAILED_UPLOAD, (row_id,))
     row = connection.execute(SELECT_FAILED_UPLOADS, (row_id,)).fetchone()
     return 0 if row is None else row[0]
-
-
-def create_owner_only_file(path: Path) -> None:
-    path.touch(mode=OWNER_ONLY_MODE)
-    path.chmod(OWNER_ONLY_MODE)
 
 
 class SqliteEventOutbox:
