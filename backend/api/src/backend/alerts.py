@@ -74,6 +74,7 @@ async def stream_alerts(
     last_seen_id: StartingAlertId,
 ) -> AsyncIterator[ServerSentEvent]:
     engine = engine_of(request)
+    yield ServerSentEvent(data=last_seen_id, event="ready", id=str(last_seen_id))
     while True:
         try:
             alerts = await asyncio.to_thread(alerts_after, engine, token, last_seen_id)

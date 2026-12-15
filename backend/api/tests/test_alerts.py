@@ -23,7 +23,7 @@ STREAM_TIMEOUT = httpx.Timeout(10.0)
 
 
 @dataclass
-class StreamedAlert:
+class StreamedEvent:
     id: str = ""
     event: str = ""
     data: list[str] = field(default_factory=list)
@@ -72,20 +72,27 @@ def send_event(site: AlertSite, decision: str, plate_read: str) -> int:
     return response.json()["id"]
 
 
-def next_alert(lines: Iterator[str]) -> StreamedAlert:
-    alert = StreamedAlert()
+def next_event(lines: Iterator[str]) -> StreamedEvent:
+    event = StreamedEvent()
     for line in lines:
-        if line == "" and alert.data:
-            return alert
+        if line == "" and event.data:
+            return event
         name, _, value = line.partition(": ")
         if name == "data":
-            alert.data.append(value)
+            event.data.append(value)
         elif name in ("id", "event"):
-            setattr(alert, name, value)
-    raise EOFError("stream ended before an alert arrived")
+            setattr(event, name, value)
+    raise EOFError("stream ended before an event arrived")
 
 
-def plate_of(alert: StreamedAlert) -> str:
+def next_alert(lines: Iterator[str]) -> StreamedEvent:
+    event = next_event(lines)
+    while event.event != "alert":
+        event = next_event(lines)
+    return event
+
+
+def plate_of(alert: StreamedEvent) -> str:
     return json.loads("\n".join(alert.data))["plate_read"]
 
 
@@ -116,6 +123,20 @@ def test_alerts_missed_during_a_disconnect_are_delivered_on_reconnect(site: Aler
         delivered = [next_alert(lines), next_alert(lines)]
     assert [alert.id for alert in delivered] == [str(missed) for missed in missed_ids]
     assert [plate_of(alert) for alert in delivered] == ["MISS 1", "MISS 2"]
+
+
+def test_an_alert_raised_before_the_first_alert_arrives_is_delivered_on_reconnect(
+    site: AlertSite,
+):
+    guard = signed_in(site, "guard")
+    with guard.stream("GET", "/alerts/stream") as stream:
+        ready = next_event(stream.iter_lines())
+    missed_id = send_event(site, "alert", "MISS 1")
+    resume = {"Last-Event-ID": ready.id}
+    with guard.stream("GET", "/alerts/stream", headers=resume) as stream:
+        delivered = next_alert(stream.iter_lines())
+    assert ready.event == "ready"
+    assert (delivered.id, plate_of(delivered)) == (str(missed_id), "MISS 1")
 
 
 def test_committee_can_resume_the_stream_too(site: AlertSite):
