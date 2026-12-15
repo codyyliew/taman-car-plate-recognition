@@ -20,8 +20,8 @@ SYNC_FAILURES = (
     httpx.HTTPError,
     ValidationError,
     MissingEntityTagError,
-    sqlite3.Error,
 )
+SAVE_FAILURES = (sqlite3.Error, OSError)
 
 Clock = Callable[[], datetime]
 
@@ -84,14 +84,30 @@ class AllowlistSyncer:
         self._live = live
         self._clock = clock
         self.last_synced_at: datetime | None = None
+        self._saved_entity_tag = live.snapshot.entity_tag
 
     def _apply_if_changed(self, fetched: AllowlistSnapshot) -> None:
-        if fetched.entity_tag == self._live.snapshot.entity_tag:
+        if fetched.entity_tag != self._live.snapshot.entity_tag:
+            self._live.replace(fetched)
+
+    def _save_if_unsaved(self) -> None:
+        snapshot = self._live.snapshot
+        if snapshot.entity_tag in (None, self._saved_entity_tag):
             return
-        self._live.replace(fetched)
-        self._store.save(self._live.snapshot)
+        try:
+            self._store.save(snapshot)
+        except SAVE_FAILURES as error:
+            logger.warning(
+                "saving the allowlist failed (%s), retrying at the next sync", type(error).__name__
+            )
+            return
+        self._saved_entity_tag = snapshot.entity_tag
 
     def sync_once(self) -> None:
+        self._fetch_and_apply()
+        self._save_if_unsaved()
+
+    def _fetch_and_apply(self) -> None:
         try:
             self._apply_if_changed(self._client.fetch(self._live.snapshot))
         except SYNC_FAILURES as error:

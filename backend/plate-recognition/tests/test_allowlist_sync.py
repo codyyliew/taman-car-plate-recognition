@@ -1,5 +1,6 @@
 import logging
 import socket
+import sqlite3
 from datetime import UTC, datetime
 
 import pytest
@@ -156,6 +157,33 @@ def test_a_saved_list_with_an_unreadable_plate_still_loads_the_rest(store, resid
 
     assert live.snapshot.plates == (RESIDENT_PLATE,)
     assert gate_action_for(resident_gate, live, RESIDENT_PLATE) == GateAction.OPEN
+
+
+class FailingSaves:
+    def __init__(self, store: SqliteAllowlistStore, failures: int) -> None:
+        self._save = store.save
+        self._failures_left = failures
+
+    def save(self, snapshot: AllowlistSnapshot) -> None:
+        if self._failures_left:
+            self._failures_left -= 1
+            raise sqlite3.OperationalError("disk I/O error")
+        self._save(snapshot)
+
+
+def test_a_failed_save_still_applies_removals_and_is_retried_next_sync(
+    api, store, resident_gate, monkeypatch
+):
+    syncer, live = start_syncer(api, store)
+    syncer.sync_once()
+    api.plates = [OTHER_PLATE]
+    monkeypatch.setattr(store, "save", FailingSaves(store, failures=1).save)
+
+    syncer.sync_once()
+    assert gate_action_for(resident_gate, live, RESIDENT_PLATE) == GateAction.ALERT
+
+    syncer.sync_once()
+    assert store.load() == AllowlistSnapshot(api.entity_tag, (OTHER_PLATE,))
 
 
 def test_sync_logs_never_contain_the_device_key(api, store, caplog):
