@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import stat
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -84,3 +85,16 @@ def test_an_existing_world_readable_allowlist_file_is_tightened_on_the_next_conn
     SqliteAllowlistStore(path).load()
 
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_an_allowlist_file_that_cannot_be_tightened_still_loads(tmp_path, monkeypatch):
+    path = tmp_path / "allowlist.sqlite3"
+    saved = AllowlistSnapshot(entity_tag='"v1"', plates=("ABC1234",))
+    SqliteAllowlistStore(path).save(saved)
+
+    def refuse_permission_change(self, mode, **kwargs):
+        raise PermissionError(1, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(Path, "chmod", refuse_permission_change)
+
+    assert SqliteAllowlistStore(path).load() == saved
