@@ -30,6 +30,7 @@ GATE_TYPES = ("resident", "visitor", "exit")
 USER_ROLES = ("committee", "guard")
 EVENT_DECISIONS = ("open", "alert", "log")
 PLATE_MATCH_RULES = ("exact", "look_alike", "ambiguous", "no_match")
+REVIEW_OUTCOMES = ("confirmed", "corrected")
 AUDIT_ACTIONS = ("create", "update", "delete")
 NORMALISED_PLATE_PATTERN = "^[A-Z0-9]+$"
 
@@ -130,6 +131,8 @@ class Event(Base):
         CheckConstraint(is_one_of("match_rule", PLATE_MATCH_RULES), name="match_rule"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
         CheckConstraint(is_normalised_plate("plate_normalised"), name="plate_normalised"),
+        CheckConstraint(is_one_of("review_outcome", REVIEW_OUTCOMES), name="review_outcome"),
+        CheckConstraint(is_normalised_plate("reviewed_plate"), name="reviewed_plate"),
         Index(None, "gate_id", "occurred_at"),
     )
 
@@ -146,6 +149,11 @@ class Event(Base):
     matched_vehicle_id: Mapped[int | None] = mapped_column(ForeignKey("vehicles.id"))
     snapshot_key: Mapped[str | None] = mapped_column(String(255))
     received_at: Mapped[datetime] = timestamp_set_on_insert()
+    needs_review: Mapped[bool] = mapped_column(server_default="false")
+    review_outcome: Mapped[str | None] = mapped_column(String(20))
+    reviewed_plate: Mapped[str | None] = mapped_column(String(20))
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class EventNote(Base):

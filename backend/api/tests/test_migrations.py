@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from psycopg import errors
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -73,13 +74,17 @@ def test_plate_not_in_normalised_form_is_refused(migrated_database: Engine, plat
     assert isinstance(refused.value.orig, errors.CheckViolation)
 
 
-def add_event(
-    engine: Engine,
-    match_rule: str = "exact",
-    decision: str = "alert",
-    confidence: float | None = None,
-    plate_normalised: str | None = None,
-) -> None:
+@dataclass
+class EventColumns:
+    match_rule: str | None = "exact"
+    decision: str = "alert"
+    confidence: float | None = None
+    plate_normalised: str | None = None
+    review_outcome: str | None = None
+    reviewed_plate: str | None = None
+
+
+def add_event(engine: Engine, columns: EventColumns) -> None:
     with Session(engine) as session:
         gate = Gate(name=f"gate {uuid.uuid4().hex}", type="resident")
         session.add(gate)
@@ -93,10 +98,12 @@ def add_event(
                 gate_id=gate.id,
                 gate_device_id=device.id,
                 occurred_at=datetime.now(UTC),
-                decision=decision,
-                match_rule=match_rule,
-                confidence=confidence,
-                plate_normalised=plate_normalised,
+                decision=columns.decision,
+                match_rule=columns.match_rule,
+                confidence=columns.confidence,
+                plate_normalised=columns.plate_normalised,
+                review_outcome=columns.review_outcome,
+                reviewed_plate=columns.reviewed_plate,
             )
         )
         session.commit()
@@ -106,23 +113,23 @@ def add_event(
 def test_every_match_rule_plate_recognition_emits_is_stored(
     migrated_database: Engine, match_rule: str
 ):
-    add_event(migrated_database, match_rule)
+    add_event(migrated_database, EventColumns(match_rule=match_rule))
 
 
 @pytest.mark.parametrize("decision", PLATE_RECOGNITION_DECISIONS)
 def test_every_decision_plate_recognition_emits_is_stored(migrated_database: Engine, decision: str):
-    add_event(migrated_database, decision=decision)
+    add_event(migrated_database, EventColumns(decision=decision))
 
 
 @pytest.mark.parametrize("confidence", [0.0, 0.5, 1.0])
 def test_confidence_between_zero_and_one_is_stored(migrated_database: Engine, confidence: float):
-    add_event(migrated_database, confidence=confidence)
+    add_event(migrated_database, EventColumns(confidence=confidence))
 
 
 @pytest.mark.parametrize("confidence", [-0.01, 1.01, float("nan")])
 def test_confidence_outside_zero_to_one_is_refused(migrated_database: Engine, confidence: float):
     with pytest.raises(IntegrityError) as refused:
-        add_event(migrated_database, confidence=confidence)
+        add_event(migrated_database, EventColumns(confidence=confidence))
     assert isinstance(refused.value.orig, errors.CheckViolation)
 
 
@@ -131,5 +138,70 @@ def test_event_plate_not_in_normalised_form_is_refused(
     migrated_database: Engine, plate_normalised: str
 ):
     with pytest.raises(IntegrityError) as refused:
-        add_event(migrated_database, plate_normalised=plate_normalised)
+        add_event(migrated_database, EventColumns(plate_normalised=plate_normalised))
     assert isinstance(refused.value.orig, errors.CheckViolation)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        EventColumns(review_outcome="maybe"),
+        EventColumns(review_outcome="corrected", reviewed_plate="wa 1234 b"),
+    ],
+)
+def test_review_outside_the_known_outcomes_or_plate_form_is_refused(
+    migrated_database: Engine, columns: EventColumns
+):
+    with pytest.raises(IntegrityError) as refused:
+        add_event(migrated_database, columns)
+    assert isinstance(refused.value.orig, errors.CheckViolation)
+
+
+def insert_event_before_review_columns(engine: Engine, decision: str, match_rule: str) -> None:
+    with engine.begin() as connection:
+        gate_id = connection.execute(
+            text("INSERT INTO gates (name, type) VALUES (:name, 'resident') RETURNING id"),
+            {"name": f"gate {uuid.uuid4().hex}"},
+        ).scalar_one()
+        device_id = connection.execute(
+            text(
+                "INSERT INTO gate_devices (gate_id, name, key_hash) "
+                "VALUES (:gate, 'camera', :key) RETURNING id"
+            ),
+            {"gate": gate_id, "key": uuid.uuid4().hex},
+        ).scalar_one()
+        connection.execute(
+            text(
+                "INSERT INTO events "
+                "(device_event_id, gate_id, gate_device_id, occurred_at, decision, match_rule) "
+                "VALUES (:event, :gate, :device, now(), :decision, :match_rule)"
+            ),
+            {
+                "event": uuid.uuid4(),
+                "gate": gate_id,
+                "device": device_id,
+                "decision": decision,
+                "match_rule": match_rule,
+            },
+        )
+
+
+def test_upgrade_flags_look_alike_openings_received_before_it(empty_database: Engine):
+    config = Config(ALEMBIC_INI)
+    command.upgrade(config, "0001")
+    for decision, match_rule in [
+        ("open", "look_alike"),
+        ("open", "exact"),
+        ("alert", "look_alike"),
+    ]:
+        insert_event_before_review_columns(empty_database, decision, match_rule)
+    command.upgrade(config, "head")
+    with empty_database.connect() as connection:
+        flags = connection.execute(
+            text("SELECT decision, match_rule, needs_review FROM events ORDER BY id")
+        ).all()
+    assert [tuple(row) for row in flags] == [
+        ("open", "look_alike", True),
+        ("open", "exact", False),
+        ("alert", "look_alike", False),
+    ]
