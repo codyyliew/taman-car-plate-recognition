@@ -1,21 +1,39 @@
 import logging
 import queue
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+import cv2
 
 from backend.allowlist.client import ApiAllowlistClient, create_api_client
 from backend.allowlist.store import SqliteAllowlistStore, load_saved_or_empty
-from backend.allowlist.sync import AllowlistSyncer, LiveAllowlist, run_allowlist_sync
+from backend.allowlist.sync import (
+    AllowlistSyncer,
+    Clock,
+    LiveAllowlist,
+    run_allowlist_sync,
+    utc_now,
+)
 from backend.camera import CameraSource, Frame, open_camera_source
 from backend.config import Settings, get_settings
 from backend.events.outbox import SqliteEventOutbox
+from backend.events.recorder import DecisionRecorder
 from backend.events.upload import ApiEventClient, EventUploader, run_event_upload
+from backend.gate_config import CameraSource as CameraConfig
+from backend.gate_decisions import VehicleRead, decide_gate_action
+from backend.gate_rules import GateAction
 from backend.gates import ConfiguredGate, configure_gates, describe_gate
+from backend.plate_reader import PlateReader, create_fast_alpr_reader
+from backend.plates.vehicle_pass import FrameReads, PlatePassVoter, VehiclePass
 
 logger = logging.getLogger("plate-recognition")
 
-FrameHandler = Callable[[Frame], None]
+GATE_OPEN_PULSE_MS = 1000
+
 GateRunner = Callable[[ConfiguredGate], None]
+CameraOpener = Callable[[CameraConfig], CameraSource]
 
 
 def build_startup_message(settings: Settings) -> str:
@@ -50,17 +68,64 @@ def start_event_upload(
     return outbox
 
 
-def run_pipeline(source: CameraSource, handle_frame: FrameHandler) -> None:
-    for frame in source.frames():
-        handle_frame(frame)
+def start_decision_recorder(outbox: SqliteEventOutbox) -> DecisionRecorder:
+    recorder = DecisionRecorder(outbox)
+    threading.Thread(target=recorder.write_forever, name="decision-writer", daemon=True).start()
+    return recorder
 
 
-def log_frame(frame: Frame) -> None:
-    logger.debug("frame %s", frame.shape)
+class SnapshotEncodingError(RuntimeError):
+    pass
 
 
-def run_gate(gate: ConfiguredGate) -> None:
-    run_pipeline(open_camera_source(gate.config.camera), log_frame)
+def encode_jpeg(frame: Frame) -> bytes:
+    is_encoded, encoded = cv2.imencode(".jpg", frame)
+    if not is_encoded:
+        raise SnapshotEncodingError(f"could not encode a {frame.shape} snapshot as JPEG")
+    return encoded.tobytes()
+
+
+def vehicle_read_from(vehicle_pass: VehiclePass, seen_at: datetime) -> VehicleRead:
+    return VehicleRead(
+        plate_text=vehicle_pass.plate,
+        confidence=vehicle_pass.confidence,
+        snapshot_jpeg=encode_jpeg(vehicle_pass.snapshot.frame),
+        seen_at=seen_at,
+    )
+
+
+@dataclass(frozen=True)
+class GateRuntime:
+    reader: PlateReader
+    allowlist: LiveAllowlist
+    recorder: DecisionRecorder
+    open_camera: CameraOpener = open_camera_source
+    clock: Clock = utc_now
+
+    def run(self, gate: ConfiguredGate) -> None:
+        voter = PlatePassVoter()
+        for frame in self.open_camera(gate.config.camera).frames():
+            seen_at = self.clock()
+            frame_reads = FrameReads(seen_at.timestamp(), frame, self.reader.read(frame))
+            self._act_on_passes(gate, voter.observe(frame_reads), seen_at)
+        self._act_on_passes(gate, voter.flush(), self.clock())
+
+    def _act_on_passes(
+        self, gate: ConfiguredGate, passes: Iterable[VehiclePass], seen_at: datetime
+    ) -> None:
+        for vehicle_pass in passes:
+            self._act_on_pass(gate, vehicle_pass, seen_at)
+
+    def _act_on_pass(
+        self, gate: ConfiguredGate, vehicle_pass: VehiclePass, seen_at: datetime
+    ) -> None:
+        decision = decide_gate_action(
+            gate, self.allowlist.matcher, vehicle_read_from(vehicle_pass, seen_at)
+        )
+        if decision.action == GateAction.OPEN:
+            gate.actuator.open(GATE_OPEN_PULSE_MS)
+        logger.info("gate %s: %s (%s)", gate.config.id, decision.action, decision.reason)
+        self.recorder.record(decision)
 
 
 class GateStoppedError(RuntimeError):
@@ -80,7 +145,7 @@ def run_and_report(gate: ConfiguredGate, run: GateRunner, outcomes: GateOutcomes
     outcomes.put(None)
 
 
-def run_gates(gates: Sequence[ConfiguredGate], run: GateRunner = run_gate) -> None:
+def run_gates(gates: Sequence[ConfiguredGate], run: GateRunner) -> None:
     outcomes: GateOutcomes = queue.SimpleQueue()
     for gate in gates:
         threading.Thread(
@@ -100,10 +165,12 @@ def main() -> None:
         logger.info(describe_gate(gate))
     logger.info(build_startup_message(settings))
     api_client = ApiAllowlistClient(create_api_client(str(settings.api_url), settings.device_key))
-    start_allowlist_sync(settings, api_client, threading.Event())
+    allowlist = start_allowlist_sync(settings, api_client, threading.Event())
     event_client = ApiEventClient(create_api_client(str(settings.api_url), settings.device_key))
-    start_event_upload(settings, event_client, threading.Event())
-    run_gates(gates)
+    outbox = start_event_upload(settings, event_client, threading.Event())
+    reader = create_fast_alpr_reader(settings.plate_detector_model, settings.plate_ocr_model)
+    runtime = GateRuntime(reader, allowlist, start_decision_recorder(outbox))
+    run_gates(gates, run=runtime.run)
 
 
 if __name__ == "__main__":
