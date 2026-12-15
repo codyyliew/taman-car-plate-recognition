@@ -1,6 +1,6 @@
 ---
 name: agent-work
-description: Unattended run started by a cloud scheduled task at any time of day. Addresses review comments on PRs labeled agent-revise, then turns every GitHub issue labeled agent-ready into one PR each. Use only when the scheduled task's prompt says "run the agent-work skill".
+description: Unattended run started by a cloud scheduled task at any time of day. Addresses review comments on PRs labeled agent-revise, gates every finished epic with verify-epic, then turns every GitHub issue labeled agent-ready in the current phase into one PR each. Use only when the scheduled task's prompt says "run the agent-work skill".
 ---
 
 # Agent work run
@@ -8,7 +8,7 @@ description: Unattended run started by a cloud scheduled task at any time of day
 Nobody is awake to answer. Never ask a question and wait: when something is unclear, write the question on the issue, label it `agent-blocked`, and move on.
 
 ## Rules
-- Allowed: create branches named `claude/agent-work-<issue>-<slug>`, commit and push to them, open PRs, comment on and label issues and PRs.
+- Allowed: create branches named `claude/agent-work-<issue>-<slug>`, commit and push to them, open PRs, comment on and label issues and PRs, and create the finding tickets `verify-epic` files.
 - Merge only through the merge gate in step 9; a PR that fails it waits for the user.
 - Never: push to `main`, approve, close, force-push, skip hooks, delete branches, or edit `.github/workflows/`, `.claude/`, `CLAUDE.md` or any CI config. Never print or commit secrets.
 - GitHub access: the cloud proxy rejects GraphQL, so `gh pr` and `gh issue` fail. Use `gh api` REST calls only (`gh api repos/{owner}/{repo}/...`). Get owner/repo from `git remote get-url origin`.
@@ -36,8 +36,13 @@ For each open PR labeled `agent-pr` that has any `held:` label and no `agent-blo
 3. Remove every `held:` label (`gh api -X DELETE repos/{o}/{r}/issues/<pr>/labels/<label>`), then run the step 2.9 merge gate on the new head commit; it re-adds the labels of conditions that still fail.
 These count toward the session like issues do.
 
+## 1c. Epic gates
+For each open `epic` issue (`gh api "repos/{o}/{r}/issues?labels=epic&state=open"`) with no `epic-needs-browser` or `agent-blocked` label whose `sub_issues_summary` has `total` above 0 and `completed` equal to `total`: run `verify-epic` on it in `cloud` mode, from the main session. It files its findings as `agent-ready` tickets, which step 2 picks up in this same run. These count toward the session like issues do.
+
 ## 2. New issues, oldest first, as many as the session allows
-List: `gh api "repos/{o}/{r}/issues?labels=agent-ready&state=open&sort=created&direction=asc"` (skip items with a `pull_request` key). Skip an issue that already has an open PR (`gh api "search/issues?q=repo:{o}/{r}+is:pr+is:open+<n>+in:body"`), or that has an open blocker (any `state` of `open` in `gh api repos/{o}/{r}/issues/<n>/dependencies/blocked_by`); leave it `agent-ready` for a later run.
+Current phase: the lowest milestone number among open `epic` issues. An epic closes only after `verify-epic` passes it, so a later phase starts only when every epic before it is verified.
+
+List: `gh api "repos/{o}/{r}/issues?labels=agent-ready&state=open&sort=created&direction=asc"` (skip items with a `pull_request` key). Skip an issue that already has an open PR (`gh api "search/issues?q=repo:{o}/{r}+is:pr+is:open+<n>+in:body"`), or that has an open blocker (any `state` of `open` in `gh api repos/{o}/{r}/issues/<n>/dependencies/blocked_by`), or whose milestone number is above the current phase; leave it `agent-ready` for a later run. An issue with no milestone is not held by the phase.
 
 For each issue:
 1. Claim it: remove `agent-ready` (`gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/agent-ready`) so an overlapping run skips it. A 404 means another run claimed it first: skip the issue, touching nothing. Read it and its comments. If you cannot state acceptance criteria you could test, comment `agent-work:` with the specific question, add `agent-blocked`, and go to the next issue.
@@ -61,4 +66,4 @@ For each issue:
    - Merge exactly the checked commit: `gh api -X PUT repos/{o}/{r}/pulls/<pr>/merge -f merge_method=squash -f sha=<sha>`, then comment `agent-work: merged` with the runs that passed. `Closes #<n>` closes the issue, which unblocks its dependents for the next run.
 
 ## 3. Finish
-End the session with a short report: each PR URL with merged, held (with its `held:` labels) or draft, each blocked issue with its question, and anything skipped with the reason.
+End the session with a short report: each PR URL with merged, held (with its `held:` labels) or draft, each epic gated with its `verify-epic` verdict and the tickets it filed, each blocked issue with its question, and anything skipped with the reason.
