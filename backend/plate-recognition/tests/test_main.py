@@ -151,7 +151,7 @@ def test_each_gate_runner_reads_decides_opens_and_queues(service_environment, tm
     }
     assert sorted(map(repr, opened_cameras)) == sorted(repr(gate.config.camera) for gate in gates)
     queued = 0
-    while (pending := outbox.oldest()) is not None:
-        outbox.remove(pending.row_id)
-        queued += 1
+    while batch := outbox.oldest():
+        outbox.remove([pending.row_id for pending in batch])
+        queued += len(batch)
     assert queued == 3

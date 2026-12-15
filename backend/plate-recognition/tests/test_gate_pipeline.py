@@ -66,9 +66,9 @@ def drive_one_pass(
 
 def queued_events(outbox: SqliteEventOutbox) -> list[PendingEvent]:
     events: list[PendingEvent] = []
-    while (pending := outbox.oldest()) is not None:
-        events.append(pending)
-        outbox.remove(pending.row_id)
+    while batch := outbox.oldest():
+        events.extend(batch)
+        outbox.remove([pending.row_id for pending in batch])
     return events
 
 

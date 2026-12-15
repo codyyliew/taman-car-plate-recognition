@@ -1,16 +1,24 @@
+import sqlite3
 import stat
+from contextlib import closing
 from datetime import datetime
+from uuid import UUID, uuid4
 
 import pytest
 from outbox_events import DECIDED_AT, SNAPSHOT_JPEG, make_decision
 from pydantic import ValidationError
 
-from backend.events.outbound import PendingEvent
+from backend.events.outbound import PendingEvent, event_from_decision
 from backend.events.outbox import ROW_OVERHEAD_BYTES, SqliteEventOutbox, queue_decision
 from backend.gate_rules import GateAction
 from backend.plates.matching import MatchRule
 
 ROOMY_MAX_BYTES = 10 * 1024 * 1024
+LEGACY_CREATE_TABLE = (
+    "CREATE TABLE pending_events ("
+    "id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, snapshot_jpeg BLOB, "
+    "failed_uploads INTEGER NOT NULL DEFAULT 0, is_unreadable INTEGER NOT NULL DEFAULT 0)"
+)
 
 
 @pytest.fixture
@@ -20,14 +28,14 @@ def outbox(tmp_path) -> SqliteEventOutbox:
 
 def drain(outbox: SqliteEventOutbox) -> list[PendingEvent]:
     drained: list[PendingEvent] = []
-    while (pending := outbox.oldest()) is not None:
-        drained.append(pending)
-        outbox.remove(pending.row_id)
+    while batch := outbox.oldest():
+        drained.extend(batch)
+        outbox.remove([pending.row_id for pending in batch])
     return drained
 
 
 def test_an_empty_outbox_has_nothing_pending(outbox):
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def test_a_queued_decision_becomes_an_event_with_its_snapshot(outbox):
@@ -87,7 +95,7 @@ def test_control_characters_are_stripped_from_the_plate_read(outbox):
 def test_a_decision_without_a_timezone_is_refused(outbox):
     with pytest.raises(ValidationError):
         queue_decision(outbox, make_decision(decided_at=datetime(2026, 12, 13, 7, 0)))
-    assert outbox.oldest() is None
+    assert outbox.oldest() == []
 
 
 def snapshot_of(size: int) -> bytes:
@@ -139,3 +147,67 @@ def test_the_outbox_file_is_readable_only_by_its_owner(tmp_path, outbox):
     queue_decision(outbox, make_decision())
 
     assert stat.S_IMODE((tmp_path / "outbox.sqlite3").stat().st_mode) == 0o600
+
+
+def queue_event(outbox: SqliteEventOutbox, snapshot_jpeg: bytes | None) -> UUID:
+    event = event_from_decision(make_decision(), uuid4())
+    outbox.add(event, snapshot_jpeg)
+    return event.event_id
+
+
+def test_an_empty_oldest_snapshot_does_not_cost_any_event(tmp_path):
+    outbox = SqliteEventOutbox(tmp_path / "outbox.sqlite3", 4 * (ROW_OVERHEAD_BYTES + 200) + 2000)
+    snapshots = [b"", snapshot_of(1000), snapshot_of(1000), snapshot_of(1000)]
+    event_ids = [queue_event(outbox, snapshot) for snapshot in snapshots]
+
+    assert [item.event.event_id for item in drain(outbox)] == event_ids
+
+
+def test_two_outboxes_on_one_file_keep_it_within_the_cap(tmp_path):
+    path = tmp_path / "outbox.sqlite3"
+    max_bytes = 10_000
+    writers = [SqliteEventOutbox(path, max_bytes), SqliteEventOutbox(path, max_bytes)]
+    for index in range(12):
+        queue_event(writers[index % 2], snapshot_of(2000))
+
+    assert stored_bytes(path) <= max_bytes
+
+
+def stored_bytes(path) -> int:
+    with closing(sqlite3.connect(path)) as connection:
+        (stored,) = connection.execute(
+            "SELECT SUM(LENGTH(event) + COALESCE(LENGTH(snapshot_jpeg), 0) + ?) "
+            "FROM pending_events",
+            (ROW_OVERHEAD_BYTES,),
+        ).fetchone()
+    return stored
+
+
+def test_an_outbox_file_from_before_the_byte_total_still_keeps_its_cap(tmp_path):
+    path = tmp_path / "outbox.sqlite3"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(LEGACY_CREATE_TABLE)
+        connection.executemany(
+            "INSERT INTO pending_events (event, snapshot_jpeg) VALUES (?, ?)",
+            [(event_from_decision(make_decision(), uuid4()).model_dump_json(), snapshot_of(2000))]
+            * 5,
+        )
+    outbox = SqliteEventOutbox(path, 10_000)
+
+    queue_event(outbox, snapshot_of(2000))
+
+    assert stored_bytes(path) <= 10_000
+    assert len(drain(outbox)) == 6
+
+
+def test_a_batch_stops_before_its_snapshots_pass_the_byte_budget(outbox):
+    for _ in range(4):
+        queue_event(outbox, snapshot_of(3000))
+
+    assert len(outbox.oldest(limit=10, max_snapshot_bytes=7000)) == 2
+
+
+def test_a_batch_always_holds_the_oldest_event_even_over_the_budget(outbox):
+    queue_event(outbox, snapshot_of(3000))
+
+    assert len(outbox.oldest(limit=10, max_snapshot_bytes=100)) == 1
