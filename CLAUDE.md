@@ -13,7 +13,7 @@ Plate recognition for a housing area's gates: a registered plate opens the resid
 - The decision path never calls the network: it reads plate-recognition's local copy of the registered list, so gates keep working offline. Events queue locally and upload when online.
 - RFID stays wired in parallel at the resident gate. Nothing here may block or delay RFID.
 - A low-confidence read or an ambiguous look-alike match never opens a gate.
-- The roadmap is GitHub issues: one `epic` issue per epic, its tickets as sub-issues, one milestone per phase.
+- The roadmap is GitHub issues: one `epic` issue per epic, its tickets as sub-issues, one milestone per phase. An epic closes only when `verify-epic` passes it, and no ticket in a later phase starts while an earlier phase has an open epic.
 
 ## Rules
 
