@@ -29,12 +29,21 @@ class DecisionReason(StrEnum):
     UNREADABLE = "unreadable"
 
 
+class NaiveSeenAtError(ValueError):
+    def __init__(self, seen_at: datetime) -> None:
+        super().__init__(f"a read needs a timezone-aware time, got {seen_at.isoformat()}")
+
+
 @dataclass(frozen=True)
 class VehicleRead:
     plate_text: str
     confidence: float
     snapshot_jpeg: bytes = field(repr=False)
     seen_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.seen_at.utcoffset() is None:
+            raise NaiveSeenAtError(self.seen_at)
 
 
 @dataclass(frozen=True)

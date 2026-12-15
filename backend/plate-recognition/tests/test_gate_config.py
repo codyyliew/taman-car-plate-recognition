@@ -43,6 +43,9 @@ def test_each_gate_loads_its_camera_source_and_actuator(service_environment):
         (0, {"name": ""}, r"gates\.0\.name"),
         (0, {"colour": "red"}, r"gates\.0\.colour"),
         (1, {"id": "resident-main"}, r"duplicate gate ids: resident-main"),
+        (0, {"pulse_ms": 0}, r"gates\.0\.pulse_ms"),
+        (0, {"pulse_ms": True}, r"gates\.0\.pulse_ms"),
+        (0, {"pulse_ms": "1000"}, r"gates\.0\.pulse_ms"),
     ],
     ids=[
         "unknown-gate-type",
@@ -54,6 +57,9 @@ def test_each_gate_loads_its_camera_source_and_actuator(service_environment):
         "empty-name",
         "unknown-field",
         "duplicate-id",
+        "zero-pulse",
+        "boolean-pulse",
+        "text-pulse",
     ],
 )
 def test_invalid_gate_config_is_refused(service_environment, three_gates, index, overrides, reason):
@@ -61,6 +67,13 @@ def test_invalid_gate_config_is_refused(service_environment, three_gates, index,
     set_gates(service_environment, three_gates)
     with pytest.raises(ValidationError, match=reason):
         get_settings()
+
+
+def test_each_gate_takes_its_pulse_length_from_config(service_environment, three_gates):
+    three_gates[0]["pulse_ms"] = 2500
+    set_gates(service_environment, three_gates)
+
+    assert [gate.pulse_ms for gate in get_settings().gates] == [2500, 1000, 1000]
 
 
 def test_empty_gate_list_is_refused(service_environment):
