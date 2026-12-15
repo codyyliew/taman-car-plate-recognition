@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -15,6 +15,8 @@ from backend.snapshots import SnapshotStore, StoredSnapshots
 
 SNAPSHOT_URL_LIFETIME = timedelta(minutes=5)
 
+ReviewOutcome = Literal["confirmed", "corrected"]
+
 router = APIRouter(prefix="/events", dependencies=[Depends(require_committee)])
 
 
@@ -24,6 +26,7 @@ class EventFilters(BaseModel):
     plate: Plate | None = None
     occurred_from: AwareDatetime | None = None
     occurred_before: AwareDatetime | None = None
+    needs_review: bool | None = None
     limit: int = Field(100, ge=1, le=500)
     offset: int = Field(0, ge=0, le=LARGEST_DATABASE_ID)
 
@@ -41,6 +44,11 @@ class EventView(BaseModel):
     match_rule: MatchRule | None
     received_at: datetime
     snapshot_url: str | None
+    needs_review: bool
+    review_outcome: ReviewOutcome | None
+    reviewed_plate: str | None
+    reviewed_by: int | None
+    reviewed_at: datetime | None
 
 
 def filtered(query: Select[tuple[Event]], filters: EventFilters) -> Select[tuple[Event]]:
@@ -54,6 +62,8 @@ def filtered(query: Select[tuple[Event]], filters: EventFilters) -> Select[tuple
         query = query.where(Event.occurred_at >= filters.occurred_from)
     if filters.occurred_before is not None:
         query = query.where(Event.occurred_at < filters.occurred_before)
+    if filters.needs_review is not None:
+        query = query.where(Event.needs_review == filters.needs_review)
     return query
 
 
@@ -77,6 +87,11 @@ def view_of(event: Event, snapshots: SnapshotStore) -> EventView:
         match_rule=event.match_rule,
         received_at=event.received_at,
         snapshot_url=signed_snapshot_url(snapshots, event),
+        needs_review=event.needs_review,
+        review_outcome=event.review_outcome,
+        reviewed_plate=event.reviewed_plate,
+        reviewed_by=event.reviewed_by,
+        reviewed_at=event.reviewed_at,
     )
 
 

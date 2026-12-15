@@ -112,3 +112,39 @@ def test_events_and_snapshots_are_for_the_committee_only(
     add_user(migrated_database, "guard@example.test", "guard")
     assert login(client, "guard@example.test") == 200
     assert client.get("/events").status_code == 403
+
+
+def seed_look_alike_events(client: TestClient, engine: Engine) -> TestClient:
+    gate = gate_with_devices(client, engine)
+    for day, decision, match_rule in [
+        ("01", "open", "look_alike"),
+        ("02", "open", "exact"),
+        ("03", "alert", "look_alike"),
+        ("04", "alert", "no_match"),
+    ]:
+        send_event(
+            client,
+            gate.keys[0],
+            {
+                "occurred_at": f"2026-12-{day}T08:00:00+00:00",
+                "decision": decision,
+                "match_rule": match_rule,
+            },
+        )
+    return gate.committee
+
+
+def test_only_look_alike_openings_are_flagged_and_listed_for_review(
+    client: TestClient, migrated_database: Engine
+):
+    committee = seed_look_alike_events(client, migrated_database)
+    assert listed_days(committee, {"needs_review": "true"}) == ["2026-12-01"]
+    assert listed_days(committee, {"needs_review": "false"}) == [
+        "2026-12-04",
+        "2026-12-03",
+        "2026-12-02",
+    ]
+    [flagged] = committee.get("/events", params={"needs_review": "true"}).json()
+    assert flagged["needs_review"] is True
+    assert flagged["review_outcome"] is None
+    assert flagged["reviewed_at"] is None

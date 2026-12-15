@@ -73,6 +73,10 @@ def normalised_or_none(plate_read: str | None) -> str | None:
     return normalised if len(normalised) <= PLATE_MAX_LENGTH else None
 
 
+def is_look_alike_opening(event: DeviceEvent) -> bool:
+    return event.decision == "open" and event.match_rule == "look_alike"
+
+
 def snapshot_key_for(device: GateDevice, event_id: UUID) -> str:
     return f"events/gate-devices/{device.id}/{event_id}/{uuid4()}.jpg"
 
@@ -111,6 +115,7 @@ def insert_new_event(
             confidence=event.confidence,
             match_rule=event.match_rule,
             snapshot_key=snapshot_key,
+            needs_review=is_look_alike_opening(event),
         )
         .on_conflict_do_nothing(index_elements=[Event.device_event_id])
         .returning(Event.id)
