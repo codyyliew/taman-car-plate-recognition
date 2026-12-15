@@ -12,6 +12,8 @@ from backend import (
     allowlist,
     audit_log,
     auth_routes,
+    device_events,
+    events,
     gate_devices,
     gates,
     households,
@@ -19,8 +21,9 @@ from backend import (
     vehicle_import,
     vehicles,
 )
-from backend.config import get_settings
+from backend.config import get_object_storage_settings, get_settings
 from backend.db import make_engine
+from backend.snapshots import SnapshotStore, connect_snapshot_store
 
 
 @asynccontextmanager
@@ -48,8 +51,11 @@ async def refuse_invalid_request(request: Request, error: RequestValidationError
     )
 
 
-def create_app() -> FastAPI:
+def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
     app = FastAPI(lifespan=lifespan)
+    app.state.snapshot_store = snapshot_store or connect_snapshot_store(
+        get_object_storage_settings()
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[get_settings().admin_web_origin],
@@ -67,5 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(gates.router)
     app.include_router(gate_devices.router)
     app.include_router(allowlist.router)
+    app.include_router(device_events.router)
+    app.include_router(events.router)
     app.include_router(audit_log.router)
     return app

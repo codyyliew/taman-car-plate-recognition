@@ -3,11 +3,21 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 
+OBJECT_STORAGE_ENV = {
+    "OBJECT_STORAGE_ENDPOINT": "http://object-storage.internal:8333",
+    "OBJECT_STORAGE_PUBLIC_ENDPOINT": "http://127.0.0.1:8333",
+    "OBJECT_STORAGE_BUCKET": "snapshots",
+    "OBJECT_STORAGE_ACCESS_KEY": "test-access-key",
+    "OBJECT_STORAGE_SECRET_KEY": "test-secret-key",
+}
+
 
 @pytest.fixture(autouse=True)
 def settings_env(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite+pysqlite:///:memory:")
     monkeypatch.setenv("ADMIN_WEB_ORIGIN", "http://admin.test")
+    for name, value in OBJECT_STORAGE_ENV.items():
+        monkeypatch.setenv(name, value)
 
 
 def test_healthz_reports_ok_when_database_answers():

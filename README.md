@@ -8,7 +8,7 @@ Plate recognition for a housing area's gates. How it works: `CLAUDE.md`. Roadmap
 | Admin web (Next.js) | `frontend/admin-web` | http://localhost:3000 |
 | Plate recognition | `backend/plate-recognition` | runs on the host, not in compose |
 | Postgres 17 | compose `postgres` | internal only |
-| Object storage (snapshots, SeaweedFS S3) | compose `object-storage` | http://127.0.0.1:8333 (S3 API, no credentials locally until #22) |
+| Object storage (snapshots, SeaweedFS S3) | compose `object-storage` | http://127.0.0.1:8333 (S3 API, credentials `OBJECT_STORAGE_ACCESS_KEY` / `OBJECT_STORAGE_SECRET_KEY` from `.env`) |
 
 ## Run
 
@@ -20,6 +20,8 @@ Needs Docker, [uv](https://docs.astral.sh/uv/), pnpm (`corepack enable`) and `ma
     make logs
     make ps
     make hooks          # once per clone: commit-msg and pre-push hooks
+
+`make` keeps an existing `.env`: in an older checkout, copy the `OBJECT_STORAGE_*` lines from `.env.example` into `.env` with your own secret (or delete `.env` and rerun `make env`), or `make up` fails.
 
 `PLATE_DETECTOR_MODEL` and `PLATE_OCR_MODEL` pick the plate models. They download (about 11 MB) to `~/.cache/open-image-models` and `~/.cache/fast-plate-ocr` on first use, so run once online before a gate computer goes offline.
 `GATES` in `.env` is a JSON list of gates (id, name, type `resident|visitor|exit`, camera, actuator); `.env.example` has a three-gate example. Database passwords are only read when the Postgres volume is first created: changing `API_DB_PASSWORD` later needs the volume recreated.
