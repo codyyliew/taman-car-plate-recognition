@@ -62,7 +62,7 @@ def create_app(snapshot_store: SnapshotStore | None = None) -> FastAPI:
         allow_origins=[get_settings().admin_web_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["content-type"],
+        allow_headers=["content-type", "last-event-id"],
     )
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.include_router(router)
