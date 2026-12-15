@@ -47,7 +47,9 @@ def confidence_for_upload(confidence: float) -> float | None:
     return None
 
 
-def snapshot_for_upload(snapshot_jpeg: bytes) -> bytes | None:
+def snapshot_for_upload(snapshot_jpeg: bytes | None) -> bytes | None:
+    if snapshot_jpeg is None:
+        return None
     is_uploadable_jpeg = (
         snapshot_jpeg.startswith(JPEG_START) and len(snapshot_jpeg) <= SNAPSHOT_MAX_BYTES
     )

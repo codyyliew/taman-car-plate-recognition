@@ -7,6 +7,7 @@ COPY . .
 RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 RUN mkdir -p /var/lib/plate-recognition && chown nobody /var/lib/plate-recognition
+ENV HOME=/var/lib/plate-recognition
 ENV ALLOWLIST_PATH=/var/lib/plate-recognition/allowlist.sqlite3
 ENV EVENT_OUTBOX_PATH=/var/lib/plate-recognition/event-outbox.sqlite3
 VOLUME /var/lib/plate-recognition

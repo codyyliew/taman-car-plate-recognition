@@ -33,7 +33,7 @@ class DecisionReason(StrEnum):
 class VehicleRead:
     plate_text: str
     confidence: float
-    snapshot_jpeg: bytes = field(repr=False)
+    snapshot_jpeg: bytes | None = field(repr=False)
     seen_at: datetime
 
 
@@ -47,7 +47,7 @@ class GateDecision:
     reason: DecisionReason
     action: GateAction
     alert_message: str | None
-    snapshot_jpeg: bytes = field(repr=False)
+    snapshot_jpeg: bytes | None = field(repr=False)
     decided_at: datetime
 
 

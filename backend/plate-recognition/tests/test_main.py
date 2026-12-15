@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from backend.camera import Frame, open_camera_source
 from backend.config import get_settings
 from backend.gates import ConfiguredGate, configure_gates
-from backend.main import GateStoppedError, build_startup_message, run_gates, run_pipeline
+from backend.main import GateStoppedError, build_startup_message, run_gates
 
 
 def test_startup_message_names_the_api(service_environment):
@@ -50,7 +50,7 @@ def stop_on_reconnect(_seconds: float) -> None:
         ({"kind": "file", "path": "/videos/gate.mp4"}, "/videos/gate.mp4"),
     ],
 )
-def test_pipeline_runs_on_every_source_type_chosen_by_config(
+def test_config_chooses_the_camera_source_type_for_each_gate(
     service_environment, three_gates, camera, expected_location
 ):
     three_gates[0]["camera"] = camera
@@ -61,7 +61,7 @@ def test_pipeline_runs_on_every_source_type_chosen_by_config(
     handled_frames: list[Frame] = []
 
     with suppress(StreamStoppedError):
-        run_pipeline(source, handled_frames.append)
+        handled_frames.extend(source.frames())
 
     assert factory.opened_locations == [expected_location]
     assert [int(frame[0, 0, 0]) for frame in handled_frames] == [1, 2]
