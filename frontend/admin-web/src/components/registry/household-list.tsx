@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
+import { STAGGER_CAP, useFirstEntrance } from "@/hooks/use-first-entrance";
 import type { RegistryView } from "@/lib/registry-view";
 import { HouseholdCard } from "./household-card";
 
-const STAGGER_CAP = 20;
-const ENTRANCE_MILLISECONDS = 250 + STAGGER_CAP * 15;
 const SKELETON_ROWS = 4;
 
 type HouseholdListProps = {
@@ -14,18 +13,6 @@ type HouseholdListProps = {
   onRetry: () => void;
   onShowMore: () => void;
 };
-
-function useFirstEntrance(hasContent: boolean): boolean {
-  const [hasEntered, setHasEntered] = useState(false);
-  useEffect(() => {
-    if (!hasContent || hasEntered) {
-      return;
-    }
-    const timer = window.setTimeout(() => setHasEntered(true), ENTRANCE_MILLISECONDS);
-    return () => window.clearTimeout(timer);
-  }, [hasContent, hasEntered]);
-  return !hasEntered;
-}
 
 export function HouseholdList({ view, afterChange, onRetry, onShowMore }: HouseholdListProps) {
   const isEntering = useFirstEntrance(view.kind !== "loading");

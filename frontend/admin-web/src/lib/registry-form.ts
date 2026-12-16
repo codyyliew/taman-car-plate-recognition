@@ -21,7 +21,7 @@ function lineProblem(label: string, text: string, maxLength: number): string | u
   return undefined;
 }
 
-function requiredLineProblem(label: string, text: string, maxLength: number): string | undefined {
+export function requiredLineProblem(label: string, text: string, maxLength: number): string | undefined {
   return text.trim() ? lineProblem(label, text, maxLength) : `Enter the ${label.toLowerCase()}.`;
 }
 
